@@ -1,0 +1,536 @@
+Optimizing LLM inference - A
+Hardware/Infrastructure perspective
+Presented by Vansh Nagpal, Anshul Batish, Shrey
+Kohli, Pranav Gupta
+04/02/2026
+
+
+                                                  1
+Agenda
+1.   WaferLLM
+2.   Rearchitecting Datacenter Lifecycle for AI
+3.   Insights into DeepSeek-V3 (Optional)
+4.   Conclusion
+5.   Q&A
+
+
+                                                  2
+WaferLLM
+Large Language Model Inference at
+Wafer Scale
+Congjie He, Yeqi Huang, and Pei Mu, University of Edinburgh; Ziming Miao, Jilong Xue, Lingxiao Ma, and Fan Yang,
+Microsoft Research; Luo Mai, University of Edinburgh
+
+
+
+
+                                                                                                                   3
+Background – LLM Inference
+Phases
+Prefill Phase: Process input tokens
+(prompt) and generates initial KV cache
+
+Dominated by General Matrix Multiply
+(GEMM) Operations
+
+Compute-bound, often dictating the
+Time to First Token (TTFT)
+
+Highly Parallelizable
+
+                                          4
+Background – LLM Inference
+Phases
+Decode Phase: Generates tokens one
+by one in an autoregressive manner
+
+Decoding driven by General
+Matrix-Vector Multiplication (GEMV)
+operations
+
+LLM Inference is memory
+bandwith-bound
+
+
+                                      5
+    Status Quo and Scaling Problem
+Today’s systems rely on off-chip
+solutions
+
+Problem:
+Off-chip interconnected based system
+constrained by communication latency
+and high memory bandwidth (e.g., HBM
+or NVLink)
+                                                                                     AI
+                                                                                ntic
+GPUs constantly fetches model weights   Deepseek- R1 Request
+                                                                          Age Scalin
+                                                                           t- Time
+                                                                                          g
+                                                                                               uest
+                                                                      Tes                   Req
+                                                                                        Per
+from off-chip memory → Idle time         (10K tokens/request)
+                                                  →                     s of
+                                                                              tok ens/s
+                                                                Million
+                                              360 TB/s
+                                                                                                      6
+       A New Hope: Wafer-Scale Integration
+Wafer-scale integration (WSI): integrates entire silicon wafers into a
+single "super-chip"
+
+Mesh Network-on-Chip (NoC): Mesh-based memory architecture where
+cores communicate primarily with their immediate neighbors
+
+Cerebras WS-2 (April 2021)
+  ●    2.6 million transistors (100x more than GPUs)
+  ●    850,000 AI-optimized cores
+  ●    40 GB on-chip memory (1,000x more than GPUs)
+  ●    22 PB/s memory bandwidth (7,000x higher than GPUs)
+
+Efficiency: 100x better power efficiency per bit than conventional
+PCB-based chip-to-chip interconnections (e.g, NVLink)
+
+
+
+                                                                         7
+Challenges for Wafer-Scale LLM inference
+Shifting LLM inference to distributed, non-uniform memory architecture on single chip
+
+Scaling LLM with off-chip       LLM with on-chip shared        Wafer-scale AI software largely
+network research                memory research                unexplored
+
+Network Topology:               Operator: FlashAttention,
+3D-Torus, Clos                  PageAttention
+
+System: Megatron-LM             Compiler: Ladder
+
+Multi-Dimensional
+Parallelism: TP, PP, DP,
+EP
+
+Communication
+Operator: Ring allreduce,
+All-to-all MOE
+                                                                                                 8
+PLMR Device Model
+What challenges arise when designing software for wafer-scale hardware?
+WaferLLM
+Contributions:
+● New preﬁll parallelism strategies
+● New decode parallelism strategies
+● New KV-cache algorithm – Shift-based update
+● New GEMM algorithm - MeshGEMM
+● New GEMV algorithm - MeshGEMV
+
+Goal: Provide the ﬁrst LLM inference system speciﬁcally
+designed for wafer-scale accelerators
+                                                          10
+     Prefill Parallelism
+Design Fine-Grained Partioning For
+Million-Core Parallelism
+ ● Partition two dimensions of the input
+      activation and weight matrices along X- and
+      Y-axes of cores
+
+
+Designing PLMR-compliant Distributed GEMM
+
+
+Transposed Distributed GEMM To Avoid Matrix
+Transpose
+
+                                                    11
+     Decode Parallelism
+Design Fine-Grained Replication To Enable
+Parallelism at Minimal Communication Cost
+ ● Partition two dimensions of the input
+     activation and weight matrices along X- and
+     Y-axes of cores
+
+
+Designing PLMR-compliant Distributed GEMV
+
+
+Pro-optimize Model Weight Placement To
+Avoid Matrix Transpose
+  Shift-based KV cache management
+
+
+Problem: Existing
+concatentate-based
+management causes
+skewed core utilization
+
+
+
+                                    13
+Shift-based KV cache management
+
+
+
+Solution: Shift-based
+management for balanced
+core utilization
+
+
+
+                                  14
+Making Matrix Computation PLMR-Compliant
+
+● Preﬁll stage is dominated by GEMM operations
+● Decode stage is dominated by GEMV operations
+● Existing distributed computation algorithms
+  break at least one of the PLMR requirements
+
+
+
+
+                                                 15
+Shortcomings of Existing GEMV Implementations
+
+                                        Completely
+                                        sequential reduce
+                                        chain (linear
+                                        latency 2N hops)
+
+
+                                        Overlaps
+                                        communication
+                                        Still fundamentally
+                                        linear latency
+
+
+                                                              16
+    Proposed Approach: MeshGEMV
+●   K-Tree Allreduce: Partition cores into
+    groups of K
+●   Each groups reduces in parallel
+●   Recursively reduce across groups
+●   Balanced K-ary tree leads to lower latency
+    but higher routing complexity (Tradeoff)
+●   Broadcast result back to all cores
+MeshGEMV Example, K = 2
+● Each core computes its
+  partial sum
+● Over log2(K) rounds, the ﬁnal
+  sum is aggregated in to Core
+  1
+● Core 1 broadcasts it back
+
+                                  18
+MeshGEMV General Algorithm
+1. A x B (A is a vector, B is a matrix); shard B onto N
+   x N cores and shard A in N pieces and replicate
+   across rows
+2. Aggregate and reduce within rows then across
+   leaders (each row and the ﬁrst column is a K-ary
+   tree)
+3. Broadcast result back in reverse order
+                                                          19
+End-End Inference Eval
+●   Metric used: Throughput per Request (TPR =
+    1/TPOT)
+●   Models tested: LLaMA3-8B, LLaMA2-13B,
+    CodeLLaMA-34B, QWen2-72B
+●   vs. T10 (SOTA distributed on-chip compiler):
+    100–200× speedup on average
+●   vs. Ladder (SOTA shared-memory compiler):
+    200–400× speedup on average
+●   vs. SGLang on single A100: 30–40× faster
+    end-to-end
+●   vs. SGLang on optimal 8-GPU A100 cluster:
+    10–20× faster, 2.5× more energy-efficient
+
+                                                   20
+Prefill and Decode TPR
+
+
+
+
+                         21
+MeshGEMM Eval
+
+
+
+
+                22
+MeshGEMV Eval
+
+
+
+
+                23
+Rearchitecting Datacenter
+Lifecycle for AI
+A TCO-Driven Framework
+Jovan Stojkovic, University of Illinois; Chaojie Zhang and Íñigo Goiri, Microsoft Azure Research; Ricardo Bianchini,
+Microsoft Azure
+
+
+
+
+                                                                                                                       25
+Introduction
+●   LLMs are driving massive demand for AI inference
+    infrastructure in cloud datacenters.
+     ○   serving depends on high-end GPUs, which deliver strong
+         performance but also create very high capital, power, and
+         cooling costs.
+
+●   Traditional datacenter lifecycle management was
+    designed for CPU-centric general-purpose
+    workloads, so it does not ﬁt AI well.
+
+           Their Work. A framework that rethinks and rearchitects the entire
+           lifecycle for AI datacenters, by exploring alternative strategies and
+           identiﬁes the most cost-effective combination
+Total Cost of Ownership (TCO)
+TCO = CapEx + OpEx
+Their system reduces the TCO by up to
+40% over traditional approaches.
+    Hosting AI Workloads
+●   Models have grown dramatically in size demanding multi-gpu setups
+
+●   AI workload architectures boil down to matrix multiplications so easier to make a
+    uniﬁed model compared to general purpose workloads.
+
+●   User demand is increasing: projected to grow from $638B in 2024 to over $3.68T by
+    2034.
+      ○    Inference costs > training costs due to continuous large-scale deployment
+           serving millions of queries each day.
+
+
+
+
+                                                                                        what about me?
+                                                                                                         28
+Also…infrastructure
+Power: rack densities can range from several kilowatts to over 100 kW per rack, uninterruptible
+power supplies (UPS) and power distribution unit (PDU) topologies
+
+Cooling: advanced cooling solutions such as rear-door heat exchangers, direct-to-chip liquid
+cooling, and, in ultra-dense deployments, full liquid cooling
+
+Networking: models using tensor, pipeline, or expert parallelism rely on low-latency, high-bandwidth
+communication between thousands of accelerators
+
+
+
+
+                                                                                                       29
+        The three stages:
+1.   Build: initial infrastructure setup, including
+     provisioning decisions about power topology, cooling,
+     networking, facility design
+
+2.   IT provisioning: governs when and how to
+     decommission and upgrade hardware
+
+3.   Operations: runtime management: workload
+     placement, scheduling, and software optimizations.
+        TCO-Driven Lifecycle Framework
+Modeling Assumptions:
+  ●   Timeline: 15-year lifecycle (2015–2030), validated till 2025 and forecasted ahead
+  ●   Workload: LLM inference dominant; starts at 100K RPS with ~15% annual growth
+  ●   AI Models: Model size scales (linear baseline); smooth transitions; decoder-only transformers (LLaMA-style)
+  ●   Hardware: Linear growth of FLOPS, Memory Bandwidth, power dissipation and cost
+  ●   Performance Modeling: Roofline model estimates latency (TTFT, TBT) using compute + memory limits
+
+SLO Constraint: Maintain latency thresholds → 400ms TTFT, 100ms TBT (load increased until SLO violates), derive maximum
+sustainable goodput
+Provisioning Logic: Allocate minimum GPUs required to meet demand within SLO
+
+
+
+
+                                                                                                                          31
+Lifecycle Evaluation
+●   Simulate the baseline policy
+●   See how the AI ﬂeet changes over time as model
+    sizes increase
+      ○ As models grow larger and demand increases, newer
+           GPUs are introduced and the total number of servers
+           increases significantly.
+
+●   Monte Carlo Simulations. They do not assume the future is
+    fixed. Instead, they run the datacenter model many times
+    with different possible futures—e.g., different demand
+    growth, model sizes, GPU release delays, and costs—to see a
+    range of possible TCO outcomes rather than one number.
+●   Then they compare different strategies like upgrading
+    hardware early vs waiting longer.
+●   By looking at which strategy performs better across many
+    simulated futures, they find which decisions matter most for
+    long-term cost and where being flexible is most valuable.
+Building Efficient AI Infrastructure (Power)
+●   Traditional Approach: Datacenters use hierarchical
+    power distribution (UPS to PDU to Rack), which
+    balances fault isolation but leads to power stranding
+    (unused capacity).
+
+●   The AI Challenge: High-end GPU servers draw massive
+    power (e.g., 10.2kW for an H100) compared to CPU
+    servers (385W), exacerbating fragmentation.
+
+●   Proposed Solution: A flat per-DC power delivery
+    architecture.
+
+●   TCO Impact: Removing hierarchical constraints and
+    pooling power across broader domains (i.e. per DC) can
+    reduce lifecycle TCO by 4.2%
+
+                                                             33
+Building Efficient AI Infrastructure (Cooling & Networking)
+
+Cooling Innovations: High-density GPU racks
+(4-8x heat of CPUs) push air cooling to its physical
+limits.
+   ●    Hybrid Cooling (75% liquid cold plates,
+        25% air) is the sweet spot, yielding a 9%
+        reduction in TCO over the full lifecycle.
+
+Networking Strategy:
+  ●   Uniform fabrics are expensive and
+      inefficient for AI communication patterns.
+  ●   Optimal Design: A hierarchical approach
+      using NVLink within servers, InfiniBand
+      within racks, and Ethernet across racks.
+  ●   This balance reduces TCO by 6% while
+      meeting strict latency requirements.
+                                                              34
+35
+           Provisioning AI Hardware
+Ran performance comparisons across diverse models (Llama3,
+Qwen3, Mamba) on all GPU generations (T4 to H200):
+   ●    Model Size Matters: Older GPUs remain viable platforms for
+        smaller models; furthermore, the TBT (decode) phase is
+        naturally less sensitive to hardware age due to its lower
+        computational demands. (Fig 8)
+   ●    Sparsity Extends Hardware Life: Sparse model architectures
+        (Qwen3) degrade less on older hardware compared to dense
+        counterparts (Llama3) while maintaining accuracy, making
+        them a key tool for maximizing legacy hardware utility. (Fig 9)
+   ●    SSMs Offer Hardware Compatibility: Alternative
+        architectures, specifically state-space models (Mamba), are
+        inherently more hardware-efficient than transformers, showing
+        significantly less performance slowdown when ported to older
+        GPUs (e.g., V100). (Fig 10)
+The best hardware choice depends entirely on model: while the H100 is
+vastly more efficient for large models (e.g., 70B), older GPUs are more
+economical for smaller models, where the A100 can actually deliver up
+to 23% better Goodput/Watt/$ than the H100.                               36
+Rethinking Refresh Policies
+The traditional 5-year fixed refresh cycle (for CPUs) is suboptimal for
+AI workloads.
+
+Dynamic/Flexible Strategies:
+  ●  Newer is Better: Transitioning from V100 to A100 is justified
+     by massive efficiency gains.
+  ●  Generation Skipping: If a new GPU offers marginal gains
+     (e.g., B100/B200), it is more cost-effective to extend the life of
+     existing H100s.
+  ●  TCO Impact: Flexible, workload-aware refresh policies can
+     reduce TCO by 15–20% compared to the baseline.
+  ●  Optimal refresh policies to minimize TCO can at times reduce
+     the total server count due to improved GPU efficiency.
+
+
+                                                                          37
+   Operating an AI Datacenter
+Traditional vs. AI:
+   ●     In traditional datacenters, performance and power efficiency scale linearly with newer hardware, justifying
+         a simple ‘migrate to latest’ strategy.
+   ●     For AI, efficiency is non-linear; the benefit of new hardware varies wildly across different models and use
+         cases.
+
+Key Software Optimization Techniques:
+  ●     Heterogeneity-Aware Scheduling: Dynamically matches specific workload characteristics to the
+        hardware generation that serves them most efficiently.
+  ●     Infrastructure-Aware Scheduling: Uses software controls (like dynamic sharding) to optimize for
+        physical datacenter constraints such as power and cooling limits.
+  ●     Phase Disaggregation: Splits distinct model phases (e.g., prefill vs. decode) to run on the most suitable
+        hardware generations.
+
+The TCO:
+  ●    Individual software strategies reduce TCO by 12–39% compared to the baseline.
+  ●    Smoothened Model Migration provides the largest gains by reducing compute load spikes after new
+       model releases.
+  ●    Cumulative Impact: Combining all operational optimizations yields a massive 60%+ TCO reduction in               38
+       this domain.
+ Cross-Stage Optimizations
+Existing Cross-Stage Optimizations:
+
+  ●   IT Provisioning → Build: Using high-density power and liquid cooling
+      raises initial costs but extends the usable lifetime of the facility.
+  ●   Operate → Provisioning: Older GPUs are repurposed for decode
+      phases or small models, preventing premature hardware retirement.
+  ●   Build → Operate: Infrastructure-aware scheduling uses software
+      controls to enable oversubscription and sustains efficiency without new
+      construction.
+
+The Bottom Line (TCO Reductions):
+
+  ●   Individual Stage Optimization: Yields 20–30% savings.
+  ●   Combined Build & Refresh: Pushes savings beyond 35%.
+  ●   Holistic Lifecycle Management: Achieves over 40% total TCO
+      reduction                                                                 39
+Conclusion
+The Shift in Infrastructure Paradigm
+ ●   Inadequacy of Legacy Systems: Traditional datacenter management
+     designed for general-purpose CPUs is fundamentally mismatched with
+     the power, cooling, and memory demands of modern LLMs.
+ ●   The Wafer-Scale Innovation: Wafer-scale integration shifts the
+     architecture from shared-memory GPU clusters to distributed,
+     mesh-based on-chip memory with 7,000x higher bandwidth.
+
+Economic & Performance Efficiency
+ ●   Holistic TCO Optimization: Reaching the full potential of AI
+     infrastructure requires cross-stage coordination (Build + Refresh +
+     Operate), potentially yielding up to a 40% reduction in total cost.
+ ●   Orders-of-Magnitude Gains: Systems like WaferLLM deliver 10-20x
+     end-to-end speedups and 2.5x better energy efficiency compared to
+     state-of-the-art multi-GPU systems.
+                                                                           40
+Insights into DeepSeek-V3: Scaling Challenges
+and Reflections onHardware for AI Architectures
+
+
+A Practical Implementation
+Chenggang Zhao, Chengqi Deng, Chong Ruan, Damai Dai, Huazuo Gao, Jiashi Li, Liyue Zhang, Panpan Huang, Shangyan
+Zhou, Shirong Ma
+
+
+
+
+                                                                                                                  41
+DeepSeek-V3 Technical Innovations
+DeepSeek-V3 uses hardware-software co-design to train a massive 671 billion parameter model using only 2,048 GPUs. This approach focuses on making the math of the AI fit the
+physical limits of the hardware.
+Technical Contributions:
+1. Multi-head Latent Attention (MLA) This is a way to shrink the memory needed for an AI to remember a conversation. Usually, as you talk more, the AI's memory cache (KV cache)
+gets so big it slows down. MLA compresses this memory into a tiny latent vector. (KV Cache Management)
+   ●      Improvement: It uses about 7x less memory than other top models. This lets the AI handle much longer conversations without needing expensive hardware upgrades.
+
+2. Node-Limited MoE Routing The model is a Mixture of Experts (MoE), meaning it only turns on a small part of its brain (37 billion parameters) for any single task. DeepSeek created a
+strategy where these active experts are forced to stay on the same physical server node. (Alternate Architectures)
+
+   ●      Improvement: This stops data from having to travel across slow cables between different servers. It keeps the AI fast even when it is performing complex reasoning.
+
+3. FP8 Mixed-Precision Training Most AI training uses 16-bit or 32-bit numbers for math. DeepSeek-V3 is the first major open-source model to use 8-bit (FP8) numbers for the entire
+training process. (Model Quantization)
+
+   ●      Improvement: This cuts the memory and energy needed for training in half. Because they used special techniques to keep it accurate, the model lost less than 0.25% of its
+          performance compared to using high-precision math.
+
+4. Multi-Token Prediction (MTP) Instead of predicting just the next word, the model is trained to guess the next few words at the same time.(Alternate Architectures)
+
+   ●      Improvement: It acts like a fast-thinking assistant that drafts multiple words at once. This makes the AI generate text 1.8x faster because it can check several words in a single
+          step.                                                                                                                                                                              42
+Questions
+
+
+            43
+

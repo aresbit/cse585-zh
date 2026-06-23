@@ -1,0 +1,554 @@
+CSE 585: Advanced Scalable Systems
+          for Agentic AI
+            Mosharaf Chowdhury
+
+
+
+
+ 1/13/26         CSE 585 – W26   1
+Today’s Agenda
+
+
+
+• Administrivia
+• Topics
+• Projects
+
+
+
+
+1/13/26           CSE 585 – W26   2
+                                                     ViNEYard
+About Mosharaf                               virtual network embedding (2008-2012)
+
+
+
+                                                                                        in-memory computing (2009-2014)
+
+
+                                                    Coflow
+                                                                                          Infiniswap
+                                         data-parallel communication (2010-2016)
+
+
+                                                                                         memory disaggregation (2016-2022)
+• Associate Professor of CSE
+      • http://www.mosharaf.com/                    Salus
+                                       GPU resource management (2017-2022)
+      • https://symbioticlab.org/                                                    systems for federated learning (2019-2024)
+
+• Office hours:
+      • Appointment-only
+                                                    AI energy optimization (2021-)
+
+
+
+
+                                                                     …
+                                                                                          systems for multimodal AI (2022-)
+
+
+
+
+1/13/26                             CSE 585 – W26                                                                   3
+Shiqi He (GSI)
+
+
+• 3rd-year PhD student at
+  SymbioticLab
+
+• Office hours
+      • Check course website
+      • shiqihe@umich.edu
+
+
+
+1/13/26                        CSE 585 – W26   4
+Status
+
+
+
+• As of today: 64 registered or w/ override
+• If you are not planning to take the class, drop ASAP
+      • Existing overrides that have not converted will be revoked
+
+
+
+
+1/13/26                                  CSE 585 – W26               5
+Course Schedule
+
+• Webpage: https://github.com/mosharaf/cse585
+• Meetings
+      • 10:30 AM – 12PM (T/Th for lectures and seminars)
+      • 1:30 PM – 2:30 PM (Fri for makeups)
+• Pay attention to the online announcements and schedule
+      • On average, two meetings per week
+      • Friday makeups will be added on a need-to-add basis
+
+
+1/13/26                                CSE 585 – W26          6
+Prerequisites
+
+
+
+• EECS 482 / 484 / 489 / 491
+      • Equivalent courses are acceptable as well
+• Good programming skills
+      • Build substantial systems for course project
+
+
+
+
+1/13/26                                   CSE 585 – W26   7
+Course Requirements
+
+
+Paper Summary                           15%
+Paper Presentation                      15%
+Participation                           10%
+Project Report                          40%
+Project Presentations                   20%
+
+
+
+1/13/26                 CSE 585 – W26     8
+Topics (#Lectures)
+
+• Basics (3)
+• Pre-Training (3)
+• Post-Training (1)
+• Inference (5)
+• Agentic Systems (3)
+• Hardware/Infrastructure (1)
+• Power and Energy (2)
+• Ethical Considerations (1)
+1/13/26                         CSE 585 – W26   9
+Group-Based Work
+
+
+
+• ALL activities will be done in groups except for participation
+      • Paper presentation
+      • Paper summary
+      • Research projects
+
+
+
+
+1/13/26                          CSE 585 – W26                     10
+Form Groups ASAP
+
+
+
+• Submit Google Form (also linked from course website)
+      • By January 23 the latest, but right now is better
+      • Use Ed to find group members
+      • With the current class size, group size should be 4
+
+
+
+
+1/13/26                                  CSE 585 – W26        11
+Readings
+
+
+
+• ~40 papers/articles across
+      • Primarily from systems venues like SOSP, OSDI, NSDI, ASPLOS, FAST, etc.
+      • A couple from traditional AI/ML venues but still with systems-y flavor
+
+
+
+
+1/13/26                                 CSE 585 – W26                             12
+Paper Presentation
+
+• This is a seminar-style course
+      • Each group must present at least one lecture (required papers and the rest)
+      • Paper presentation account for 15% of the total grade
+• The entire class will be dedicated to the assigned paper(s)
+      • Aim for 40-minute presentation without interruption
+      • But there will be intermittent discussions
+• Lead the discussion
+      • Go through the paper in details, along with its strengths and weaknesses
+      • Include companion papers and other related papers
+
+1/13/26                                  CSE 585 – W26                                13
+Paper Presentation
+
+• Share your slides to cse585-staff@umich.edu 24 hours before the
+  class
+      • Use Google Slides so we can provide in-place comments/feedback
+• Prepare early
+• Practice a lot
+• Also, read
+      • How to Give a Bad Talk, by David A. Patterson
+
+
+
+1/13/26                                 CSE 585 – W26                    14
+Paper Summaries
+• This is a paper-reading course
+      • Paper summaries account for 15% of the total grade
+• Roughly 1-2 summary per-group (assigned)
+• Each summary must follow the template and address the following
+      • What is the problem and why is it important?
+      • What is the hypothesis of the work?
+      • What is the proposed solution, and what key insight guides their solution?
+      • What is one (or more) drawback or limitation of the proposal, and how will you
+        improve it?
+• Summary must include the gist of class discussion
+1/13/26                                 CSE 585 – W26                                15
+Paper Summaries
+
+
+• Reviews must be shared to cse585-staff@umich.edu within 24 hours
+  of class presentation
+      • Use Google docs so we can provide in-place comments/feedback
+• Delayed submission will receive NO CREDIT
+      • There will be NO extensions
+
+
+
+
+1/13/26                               CSE 585 – W26                    16
+Panel Discussion
+• The Authors
+      • Groups that present and write summary
+• The Reviewers
+      • Each group will be assigned to at least one of these slots
+      • Will have their own questions to ask to the authors
+      • Will receive questions raised by the class (described below) from the GSI
+        before the lecture
+• Rest of the Class
+      • Submit one insightful question for each presented papers by 5PM the day
+        before
+      • Ask questions directly too
+
+1/13/26                                  CSE 585 – W26                              17
+In general,
+
+
+
+• No extensions
+• Everyone must come to class after reading the required papers of the
+  day
+
+
+
+
+1/13/26                        CSE 585 – W26                         18
+What Do We Talk About When We Talk
+About “Advanced Scalable Systems for
+Agentic GenAI”
+
+
+1/13/26          CSE 585 – W26         19
+Resource-Centric View
+
+
+1/13/26          CSE 585 – W26   20
+What’s in a (Simplified) Server?
+                                                                                     (64 GB/s)
+                                                                                       DDR5
+Interconnected compute and
+storage resources
+      • Different bandwidth and latency                                              (8 GB/s)*
+        constraints                                                                  PCIe v6
+
+
+
+
+                                                          Ethernet (25 GB/s)
+Simplified diagram
+      • Doesn’t include faster networks
+                                                                               SATA 3 (600 MB/s)
+        such as RDMA, CXL, dedicated
+        GPU interconnects such as NVlink,                                      NVMe (7.5 GB/s)
+        etc…
+
+                                                                                * Per channel
+1/13/26                                   CSE 585 – W26                                            21
+Typical Memory/Storage Hierarchy
+
+
+
+
+                                       Higher Bandwidth/
+                                                                     Register          0.2ns
+                                                           L1/L2/L3 Cache                 1-40ns
+
+
+
+
+                                       Lower Latency
+                                                                                 Main           80-140ns
+Fundamental Goals of                                                            Memory
+
+(SW/HW) System Design                                                       CXL-Memory              170-280ns
+
+      • Minimize time to access data                                             NVM                       300-400ns
+                                                                                                              2-4μs
+      • Maximize compute utilization                                Network Attached Memory
+                                                                                 SSD                             10-40μs
+      • Balanced System
+                                                                                 HDD                                   3-10ms
+
+                                                                     Maruf et al, SIGMETRICS 2023
+
+
+
+
+1/13/26                                    CSE 585 – W26                                                         22
+What’s in a Modern AI Server?
+
+
+
+
+          https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/
+
+1/13/26                                                CSE 585 – W26                                               23
+Scale Out: Warehouse-Scale Computer (WSC)
+
+                                                         Many concerns
+Single organization                                        • Infrastructure
+Homogeneity (to some extent)                               • Networking
+Cost efficiency at scale                                   • Storage
+      • Multiplexing across applications and               • Software
+        services                                           • Power/Energy
+      • Rent it out!                                       • Failure/Recovery
+                                                           • …
+
+
+1/13/26                                  CSE 585 – W26                          24
+WSC/Datacenter Architecture
+                    DDR5
+
+
+
+
+                  PCIe v6
+
+
+
+           SATA 3
+Ethernet
+
+
+
+
+           NVMe
+
+                                            Server
+
+
+
+1/13/26                     CSE 585 – W26            25
+Vera Rubin NVL72 NVLink All-to-All Topology
+
+
+
+
+          https://developer.nvidia.com/blog/inside-the-nvidia-rubin-platform-six-new-chips-one-ai-supercomputer/
+
+1/13/26                                                CSE 585 – W26                                               26
+Datacenter Needs an Operating System
+
+
+Datacenter is a collection of                      Some differences
+      • Compute                                            1.   VERY high level of parallelism
+      • Memory                                             2.   VERY large scale
+      • All connected by an interconnect                   3.   Diversity of workloads
+                                                           4.   Resource heterogeneity
+Not unlike a computer                                      5.   Failure is the norm
+
+
+
+1/13/26                                    CSE 585 – W26                                         27
+Three Categories of Software
+
+
+1. Platform-level
+      • Software firmware that are present in every machine
+2. Cluster-level
+      • Distributed systems to enable everything
+3. Application-level
+      • User-facing applications built on top
+
+
+
+1/13/26                                   CSE 585 – W26       28
+Common “Systems” Techniques
+
+Technique                           Performance/Efficiency   Availability/Resilience
+Replication & Erasure coding                        X                  X
+Sharding/partitioning                               X                  X
+Scheduling & Load balancing                         X
+Health & Integrity checks                                              X
+Compression & Quantization                          X
+Centralized controller                              X
+Canaries                                                               X
+Speculation & Redundant execution                   X
+
+
+1/13/26                             CSE 585 – W26                                      29
+Break!
+
+1/13/26   CSE 585 – W26   30
+Workload-Centric View
+
+
+1/13/26         CSE 585 – W26   31
+Machine Learning Fleet Efficiency @ Google
+
+
+
+
+1/13/26            CSE 585 – W26             32
+Anatomy of an ML Fleet:
+Hardware and Software Infrastructure
+Accelerators               Scheduler
+
+
+
+
+1/13/26            CSE 585 – W26       33
+Anatomy of an ML Fleet:
+Programming
+Runtime/Compiler           Frameworks
+
+
+
+
+1/13/26            CSE 585 – W26        34
+Anatomy of an ML Fleet:
+Workloads
+Model                                   Data
+• Drives computation demands            • Data pipeline/IO (system
+  and patterns, both over time and        memory, storage, networking)
+  spatially                               can easily bottleneck the overall
+• Changes frequently as new               fleet
+  models, training paradigms, etc.      • Both quality and quantity
+  emerge and become popular               matters
+                                        • Both pre- and post-processing
+                                          matters
+
+1/13/26                         CSE 585 – W26                                 35
+MPG: ML Productivity Goodput
+• Scheduling Goodput (SG)
+      • How often does an ML application
+        have all necessary resources to
+        make progress?
+• Runtime Goodput (RG)
+      • When it does, how often does it
+        make progress?
+• Program Goodput (PG)
+      • When it’s progressing, how close is
+        it to maximum achievable
+        efficiency?
+1/13/26                                   CSE 585 – W26   36
+MPG: ML Productivity Goodput
+
+
+
+      Utilization
+           ≠
+     Productivity
+
+
+1/13/26             CSE 585 – W26   37
+Projects
+
+1/13/26    CSE 585 – W26   38
+Research-Oriented Course!
+
+• The final project accounts for 60% of total grades
+• What can and cannot be a project?
+      • Just surveys are not allowed
+      • Measurements of new environments or of existing solutions on new
+        environments are acceptable
+      • Reproducing results from existing solutions is also acceptable
+• An ideal project should answer the questions you asked during paper
+  reviews and points you cared about for presentations
+
+1/13/26                                CSE 585 – W26                       39
+How to Approach it?
+
+1. Find a problem and motivate why this is worth solving
+2. Quickly survey background and related work
+      • Might require you to go back to the first step
+3. Form/update your hypothesis
+4. Test your hypothesis
+      • Go back to 3 until you are happy
+5. Present your findings on poster and in writing
+      • Discuss known limitations
+
+1/13/26                                    CSE 585 – W26   40
+Milestones
+Date       Milestone           Details
+01/23/26   Form Group          Find like-minded students
+                               Send your proposal by email to receive feedback
+02/06/26   Submit Proposal
+                               either via email or in-person or both
+03/17/26   Mid-Semester        Define and motivate a problem, overview related
+03/19/26   Presentations       work, and form initial hypothesis and idea
+04/21/26   Poster Presentation Present your findings
+04/28/26   Research paper      Submit a report like the papers you read
+
+
+
+1/13/26                           CSE 585 – W26                             41
+Draft Proposal (Feb 6)
+• Two pages including references that must include
+      • What is the problem?
+      • Why is it important to solve?
+      • Any initial thoughts on what you want to do?
+      • How would you evaluate your solution?
+• Include team members
+      • Meaning, form a group ASAP
+• Approved by the instructor and agreed upon by you
+      • Forms the basis of expectation
+
+
+1/13/26                                  CSE 585 – W26   42
+Mid-Semester Checkpoint (Mar 17, 19)
+
+• In-class short presentation over two days
+      • This is to make sure you are making progress
+• Must include
+      • What is the problem?
+      • Why is it important?
+      • What are the most related work?
+      • What’s your hypothesis so far?
+      • How are/will you evaluate it?
+
+
+1/13/26                                 CSE 585 – W26   43
+Presentation & Paper (Apr 21, 28)
+
+
+• Research paper
+      • The key part
+      • Should be written like the papers you’ve read
+      • As if you’d submit it to a workshop with ~3 more months of work or to a
+        conference after ~6 more months of work
+      • How to Write a Great Research Paper by Simon Peyton Jones
+• Extended from the mid-semester checkpoint
+
+
+1/13/26                                CSE 585 – W26                              44
+Next Class…
+
+
+Read the required readings
+
+Form groups of 4 and submit group/paper preferences by Jan 23
+      • Decide if you’ll drop, before you fill it
+      • If you are to drop, drop immediately
+
+
+
+
+1/13/26                                      CSE 585 – W26      45
+

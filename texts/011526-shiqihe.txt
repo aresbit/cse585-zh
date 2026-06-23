@@ -1,0 +1,1271 @@
+          Systems for AI Basics
+CSE 585 Advanced Scalable Systems for Agentic AI
+
+                          Jan 15, 2026
+                           Shiqi He
+          Adapted from materials originally created by
+                      Jae-Won Chung
+Shiqi He
+●   Bio
+     ○    3rd year PhD student working with Mosharaf
+     ○    https://tctower.github.io/
+●   Background
+     ○    2020 – 2023: Eﬀicient Machine Learning, Federated Learning
+     ○    2023 – now: Agentic AI Systems, Eﬀicient Multimodal Models, Diﬀusion Serving
+●   Three lectures
+     ○    Jan 15 (Thu) - Systems for AI Basics
+     ○    Jan 20 (Tue) - Distributed Training Basics
+     ○    Feb 10 (Tue) - Inference Basics
+
+
+
+
+                                                                                         2
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        3
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        4
+How did we end up with this?
+
+
+
+
+                               5
+Attention is All You Need (Google, 2017)
+
+
+
+
+                                           6
+ Attention is All You Need (Google, 2017)
+   ●     The Transformer model                                                             “这不可能”
+
+           ○     The Illustrated Transformer
+           ○     Sequence-to-sequence learning
+   ●     Critical components
+           ○     Tokenization & embedding
+           ○     Attention
+           ○     MLP
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]   “That’s impossible”
+
+           Token embeddings                                                                         7
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]   [BOS]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                 8
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation                                                             [这]
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]    [BOS]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                  9
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation                                                             [这]
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]    [BOS, 这]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                     10
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation                                                             [这, 不可能]
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]    [BOS, 这]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                     11
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation                                                             [这, 不可能]
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]    [BOS, 这, 不可能]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                          12
+ Attention is All You Need (Google, 2017)
+   ●     Autoregressive text generation                                                             [这, 不可能, EOS]
+           ○     One forward pass produces one output token
+           ○     Keep appending output token to input
+           ○     Stop when the special EOS token is produced
+
+
+
+
+                         “That’s impossible”
+
+
+                         [That, ’s, impossible]       Tokenize
+
+
+                         [1983, 122, 51293]
+                                      Embed
+                                                                           [That, ’s, impossible]    [BOS, 这, 不可能]
+[[0.12, -1.42, …, 0.98], [-0.07, 0.23, …, -1.33], [1.10, -0.41, …, 0.61]
+           Token embeddings                                                                                          13
+Attention is All You Need (Google, 2017)
+●       The Attention mechanism                                                                                                  [这, 不可能, EOS]
+           ○       Details deferred to The Illustrated Transformer
+           ○       Importance-weighted sum over token embeddings
+           ○       Two types
+                     ■ Causal attention (decoder)
+                           ● Token i aggregates over previous tokens
+                     ■ Bidirectional attention (encoder)
+                           ● Token i aggregates over every token
+
+
+
+
+                                                                                                        [That, ’s, impossible]    [BOS, 这, 不可能]
+
+                                                                                                                                                  14
+Image credit: Exploring the limits of transfer learning with a unified text-to-text transformer, 2020
+GPT-1 (OpenAI, 2018)
+●   Generative Pre-trained Transformer
+     ○   Improving language understanding with unsupervised learning (OpenAI blog post)
+     ○   An autoregressive text generation model
+     ○   117M parameters, 5GB of text
+
+
+
+
+                                                                          Decoder-only Transformer
+
+
+
+
+                                                                                                     15
+GPT-1 (OpenAI, 2018)
+●   Generative Pre-trained Transformer
+     ○   Improving language understanding with unsupervised learning (OpenAI blog post)
+     ○   An autoregressive text generation model
+     ○   117M parameters, 5GB of text
+●   Benefits
+     ○   Multi-turn generation
+     ○   Next-token prediction
+     ○   Simple, cheaper                                                  Decoder-only Transformer
+     ○   Scale better
+
+
+
+
+                                                                                                     16
+GPT-1 (OpenAI, 2018)
+●   Generative Pre-trained Transformer
+     ○   Improving language understanding with unsupervised learning (OpenAI blog post)
+     ○   An autoregressive text generation model
+     ○   117M parameters, 5GB of text
+●   Benefits
+     ○   Multi-turn generation
+     ○   Next-token prediction
+     ○   Simple, cheaper                                                  Decoder-only Transformer
+     ○   Scale better
+●   Encoder-decoder still has its
+    Advantages
+     ○   Long context understanding
+
+
+                                                                                                     17
+GPT (OpenAI, 2018)
+●   A new paradigm
+     ○   First, pre-train a large model on a large unlabeled corpus of text
+     ○   Then, fine-tune the model on a small labeled task-specific dataset (e.g., translation)
+     ○   The traditional way was to figure out how to build a large task dataset and train on it
+     ○   Now, you can pre-train a large model once and reuse it for many downstream tasks
+
+
+                                        Next Token Prediction
+                              ●    Attention is all you → ?
+                              ●    Large language → ?
+                              ●    University of California, San → ?
+                              ●    This is the best steak I’ve ever had in my entire → ?
+
+
+
+
+                                                                                                   18
+GPT (OpenAI, 2018)
+●   A new paradigm
+     ○   First, pre-train a large model on a large unlabeled corpus of text
+     ○   Then, fine-tune the model on a small labeled task-specific dataset (e.g., translation)
+●   Systems challenge?
+
+
+
+
+                                                                                      5,760 GPU hours!
+
+
+
+
+                                                                                                         19
+GPT-2 (OpenAI, 2019)
+●   Successor to GPT
+     ○   Better language models and their implications (OpenAI blog)
+     ○   1.5B parameters (12.8x), 40GB of Internet text (8x)
+
+
+
+
+                                                                       20
+GPT-2 (OpenAI, 2019)
+●   Safety concerns and the closed model strategy
+
+
+
+
+                                                    21
+Scaling Laws (OpenAI, Kaplan et al., Jan 2020)
+●   GPT-1 to GPT-2
+     ○   Model parameters: 117M → 1.5B (12.8x)
+     ○   Data: 5 GB → 40 GB (8x)
+●   Questions
+     ○   Should we continue scaling the number of parameters and the dataset?
+     ○   Whatʼs the best ratio between scaling model parameters and the dataset?
+          ■ Equivalently, given the same amount of target compute,
+               whatʼs the (#params, data size) pair that leads to the best model quality?
+
+
+
+
+                                                                                            22
+Scaling Laws (OpenAI, Kaplan et al., Jan 2020)
+●   Questions
+     ○   Should we continue scaling the number of parameters and the dataset?
+     ○   Whatʼs the best ratio between scaling model parameters and the dataset?
+●   “Letʼs do a grid search and see what happens.”
+     ○   Scaling Laws for Neural Language Models (OpenAI)
+
+
+
+
+                                                                                   23
+Scaling Laws (OpenAI, Kaplan et al., Jan 2020)
+●   Questions and Kaplan et al.ʼs answer
+     ○   Should we continue scaling the number of parameters and the dataset? Yeah, probably.
+     ○   Whatʼs the best ratio between scaling model parameters and the dataset? Roughly equally.
+●   “Letʼs do a grid search and see what happens.”
+     ○   Scaling Laws for Neural Language Models (OpenAI)
+
+
+
+
+                                                                                                    24
+Scaling Laws (OpenAI, Jan 2020)
+●   Two notable progressions after this
+     ○   Chinchilla scaling law (Google DeepMind, Hoﬀman et al., 2022)
+          ■ You should actually scale data more!
+
+
+
+
+                                                                         25
+Scaling Laws (OpenAI, Jan 2020)
+●   Two notable progressions after this
+     ○   Chinchilla scaling law (Google DeepMind, Hoﬀman et al., 2022)
+          ■ You should actually scale data more!
+     ○   Overtraining: Train models on more data than the Chinchilla-optimal point
+          ■ Your training time compute is no longer optimal (in Chinchilla sense)
+          ■ You end up with a smaller model with good model quality
+          ■ But smaller models are cheaper to run inference on!
+
+
+
+
+                                                                                     26
+ GPT-3 (OpenAI, May 2020)
+  ●    GPT-3
+        ○   Language Models are Few-Shot Learners (OpenAI paper)
+        ○   175B parameters, 400B tokens
+  ●    A new paradigm
+        ○   Previously: Pre-train on large corpus, and then fine-tune on task-specific dataset.
+        ○   GPT-3: Donʼt even do the fine-tuning part. Instead, put a few examples in the prompt.
+
+
+
+
+      Few-shot
+      examples
+
+
+  Actual prompt
+GPT’s completion
+                                                                                                    27
+RLHF (OpenAI, Jan 2022)
+●   Reinforcement Learning with Human Feedback (RHLF)
+     ○   Aligning language models to follow instructions (OpenAI blog)
+●   Few-shot prompting works, but it has limitations
+     ○   Hope: We want GPT to do text completion in a super friendly way
+     ○   But nothing in the pre-training corpus really endorses the model to be friendly
+     ○   We do need a step after pre-training to reinforce certain behaviors
+
+
+
+
+                                                                                           28
+RLHF (OpenAI, Jan 2022)
+●   Three steps
+     ○   Among many GPT responses to the same prompt, a human indicates which one they prefer
+     ○   Train a reward model that predicts human preference for a given response
+     ○   Run RL on the LLM using the reward model (PPO; Proximal Policy Optimization)
+
+
+
+
+                                                                                                29
+  ChatGPT (OpenAI, Nov 2022)
+   ●    Still a text generation model that predicts the next token!
+   ●    But the prompt is formatted in a particular way
+                                                              <|start|>system<|message|>You are ChatGPT, a
+Real prompt rendering of the OpenAI GPT OSS 20B model.        large language model trained by OpenAI.
+The template is baked into the model during post-training.    Knowledge cutoff: 2024-06
+                                                              Current date: 2025-08-28
+                                                              Reasoning: medium
+
+                                                              # Valid channels: analysis, commentary, final.
+                                                              Channel must be included for every
+                                                              message.<|end|><|start|>developer<|message|>#
+                                                   Prompt
+                                                              Instructions
+                                                  rendering
+    System prompt: You are a helpful assistant.
+    User’s prompt: Write a poem about systems.                You are a helpful assistant.
+
+                                                              <|end|><|start|>user<|message|>Write a poem
+                                                              about systems.<|end|><|start|>assistant
+
+
+                                                                                                               30
+  ChatGPT (OpenAI, Nov 2022)
+   ●    Still a text generation model that predicts the next token!
+   ●    But the prompt is formatted in a particular way
+                                                              <|start|>system<|message|>You are ChatGPT, a
+Real prompt rendering of the OpenAI GPT OSS 20B model.        large language model trained by OpenAI.
+The template is baked into the model during post-training.    Knowledge cutoff: 2024-06
+                                                              Current date: 2025-08-28
+                                                              Reasoning: medium
+
+                                                              # Valid channels: analysis, commentary, final.
+                                                              Channel must be included for every
+                                                              message.<|end|><|start|>developer<|message|>#
+                                                   Prompt
+                                                              Instructions
+                                                  rendering
+    System prompt: You are a helpful assistant.
+    User’s prompt: Write a poem about systems.                You are a helpful assistant.
+
+                                                              <|end|><|start|>user<|message|>Write a poem
+                                                              about systems.<|end|><|start|>assistant
+
+
+                                                                                                               31
+ChatGPT (OpenAI, Nov 2022)
+●   Still a text generation model that predicts the next token!
+●   But the prompt is formatted in a particular way
+                                                <|start|>system<|message|>You are ChatGPT, a
+                                                large language model trained by OpenAI.
+                                                Knowledge cutoff: 2024-06
+                                                Current date: 2025-08-28
+                                                Reasoning: medium
+
+                                                # Valid channels: analysis, commentary, final.
+                                                Channel must be included for every
+                                                message.<|end|><|start|>developer<|message|>#
+                                                Instructions
+
+                                                You are a helpful assistant.
+
+                                                <|end|><|start|>user<|message|>Write a poem
+                                                about systems.<|end|><|start|>assistant
+
+
+                                                                                                 32
+ChatGPT (OpenAI, Nov 2022)
+
+
+
+
+                             33
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        34
+Multi-Modalities: Towards Human-like AI
+●   Human intelligence: uses more types of data than just text
+●   Modality: ways in which we perceive and express information
+
+
+                                            Text          Llama        Text
+
+                                       Modal Encoder:             Modal Decoder:
+                                       Understanding              Generating
+                                       multimodal input           multimodal output
+
+
+                                            Text                       Text
+                                           Image                      Image
+                                           Audio                      Audio
+                                                                                      35
+How to Connect Diﬀerent Modalities?
+
+
+
+
+                             ?
+                                      36
+All Began with… CLIP
+
+
+●   OpenAI CLIP (ICML21): Contrastive Language-Image Pre-training
+     ○   Connect textual descriptions with images
+
+                                        vs. Simple Vision Model Training (classification)
+
+
+                                                                                     Compare
+                                                               Vision              classification
+                                                               Model               ground-truth
+                                                                                       labels
+
+
+
+                                                                                              37
+CLIP Overview - Training
+                           ●   Learn the relationship between
+                               textual description and image
+                                ○   Positive score for its own label
+
+                                ○   Negative score for all the others
+
+
+
+
+                                                                        38
+CLIP Overview - Training
+                           ●   Use (Anchor, positive, negative) set
+                               to train the model
+                                ○   Anchor: an image from one class
+
+                                ○   Positive: another image in the same class
+                                    with the anchor image
+
+                                ○   Negative: an image from diﬀerent class
+
+
+
+
+                                                                             39
+CLIP Overview - Training
+                           ●   Use (Anchor, positive, negative) set
+                               to train the model
+                                ○   Anchor: an image from one class
+
+                                ○   Positive: another image in the same class
+                                    with the anchor image
+
+                                ○   Negative: an image from diﬀerent class
+
+                           ●   Minimize distance (Anchor, Pos)
+                               Maximize distance (Anchor, Neg)
+
+
+
+                                                                             40
+    CLIP Limitations
+                                                                       ●   Is it really correct to mark all
+                                                                           the other images simply negative?
+
+
+
+
+                                                                                                               41
+SoftCLIP: Softer Cross-Modal Alignment Makes CLIP Stronger [AAAI’24]
+CLIP Overview - Inference
+                            ●     Select a class with the highest
+                                  similarity with the image, and fill the
+                                  given sentence (zero-shot)
+
+
+                            A photo of a {object}. + (with a dog image)
+
+
+                                A model is asked to fill a proper
+                                object name into the text.
+                                → A photo of a dog.
+
+                                                                            42
+CLIP Overview - Inference
+                            ●     Select a class with the highest
+                                  similarity with the image, and fill the
+                                  given sentence (zero-shot)
+
+
+                            A photo of a {object}. + (with a dog image)
+
+
+                                A model is asked to fill a proper
+                                object name into the text.
+                                → A photo of a dog.
+
+                                                                            43
+What Is a Vision-Language Model (VLM)?
+●   Exploit the reasoning and generation capability of LLM to multi-modal models
+
+                               CLIP
+                               There are {object}s in the image.
+
+                               There are apples in the image.
+
+                                          vs
+
+                               VLM
+                               What is in the image?
+
+                               There are apples in the image,
+                               some are green and others are red.                  44
+Aligning Modality Representation
+●   Project modality embedding space (output representation) to LLM embedding space to
+    make LLM understand various modality representation
+●   Various implementations of adaptors are proposed
+
+
+                                                      MLP
+ Text
+                                                      Cross-attention
+                                                      Q-former
+                               LLM
+                              Decoder
+                                         Output       etc
+           Vision
+Image     Encoder
+                    Adapter
+
+
+
+
+                                                                                         45
+Diﬀerent Types of Adaptors
+                          Linear                                                           Cross Attention Text
+                            LLaVA                                                              Flamingo       Embedding
+
+                                                             Text
+                                                          Embedding      LLM                              LLM Decoder
+                                                               +       Decoder        Vision
+ Vision                                                    Projected    Input        Encoder
+Encoder             Projection                               Vision                   Output              LLM Decoder
+ Output                                                     Output
+                                                                                                                           …
+
+
+                                                                                   Querying Transformer (Q-former)
+                            MLP
+                          LLaVA-Next                                                                 BLIP-2
+
+                                                                                                                                   Text
+                                                              Text                                                             Embedding      LLM
+                                                          Embedding      LLM
+
+
+
+
+                                                                                                              Projection
+                                                                                                                                     +      Decoder
+                                                                                  Vision
+                                         Out Projection
+
+
+
+
+                                                                +      Decoder                                                  Projected
+          In Projection
+
+
+
+
+                                                                                                                                             Input
+                                                                                               Q-Former
+                            Activation
+
+
+
+
+ Vision                                                    Projected             Encoder                                          Vision
+                                                                        Input     Output                                         Output
+Encoder                                                      Vision
+ Output                                                     Output
+                                                                                                                                                      46
+LLaVA
+●   LLaVA: Large Language and Vision Assistant¹
+     ○    Visual instruction tuning with Instruction-following Data
+     ○    LLaVA Architecture
+            ■ Frozen vision encoder (e.g., CLIP ViT)
+            ■ Frozen language model (e.g., Vicuna)
+
+
+
+
+         ¹Visual Instruction Tuning, 2023
+                                                                      47
+Training VLM
+●      Common to use pre-trained vision encoder and LLM
+       instead of training entire model from scratch to reduce training cost
+●      Two-stage training (e.g., LLaVA-Next)
+           a.      Pre-train a projector between vision encoder and LLM
+           b.      Instruction-tuning the entire model solve unseen problems
+
+
+
+    Text                                                        Text
+
+                                                     LLM                                               LLM
+                                                    Decoder                                           Decoder
+
+
+                       Vision                                               Vision
+Image                 Encoder
+                                    Adapter                    Image       Encoder
+                                                                                         Adapter
+
+
+
+                                                                                                                48
+                Stage 1: Pre-training a projector                       Stage 2: instruction tuning
+Towards General Any-to-Text Multimodal LLM
+●   Encoding-side (understanding)
+     ○   Similar to training VLM: align encoder and LLM embedding space
+
+
+
+
+                                                                          49
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        50
+What is a Diﬀusion Model?
+●   Use diﬀusion process to generate continuous data (e.g. image, video, audio)
+●   Generation Tasks
+     ○   Image - Stable diﬀusion, Nano banana
+     ○   Video - Sora, AnimateDiﬀ, Zeroscope
+     ○   Audio - Suno, AudioLDM
+●   Not all generation tasks are done by diﬀusion
+
+
+
+
+                                                                                  51
+   Diﬀusion Process
+     ●     Start from full random Gaussian noise, Iteratively denoise to create an image
+     ●     Introduced in Denoising diﬀusion probabilistic model (DDPM) [NeurIPSʼ20]
+
+
+         Step         Step         Step        Step       Step   Step   Step
+           1           2            4            5        10     30     50
+
+
+
+
+https://jalammar.github.io/illustrated-stable-diﬀusion/                                    52
+   Diﬀusion Model: Training
+     ●     Forward diﬀusion process: from original image, gradually add noise to create steps
+
+
+
+                           Forward diﬀusion process: data to noise
+
+
+
+
+https://developer.nvidia.com/blog/improving-diﬀusion-models-as-an-alternative-to-gans-part-1/   53
+   Diﬀusion Model: Training
+     ●     Forward diﬀusion process: from original image, gradually add noise to create steps
+     ●     Reverse diﬀusion process: Model is trained to recover the previous step from the
+           current one by denoising
+
+
+
+
+          Backward diﬀusion process: denoise image with prompt embedding information
+
+https://developer.nvidia.com/blog/improving-diﬀusion-models-as-an-alternative-to-gans-part-1/   54
+   Latent Diﬀusion Model (LDM)
+     ●     Original diﬀusion model (DDPM) operates in pixel space
+     ●     Require more resources to train and inference
+             ○    Pixel space dimension: 512 x 512 x 3 = 786432
+             ○    Latent dimension for Stable Diﬀusion: 64 x 64 x 3 = 12288 (64 times smaller!)
+
+
+
+
+Train ADM (Ablated Diﬀusion Models)                                                  Train LDM
+                                                           vs
+         150~1000* V100 GPU days                                            80~270 V100 GPU days
+
+
+
+
+* Depending on its ImageNet image generation model size                                            55
+Latent Space and Variational Autoencoder (VAE)
+●   Latent Space: a lower-dimensional representational space, but perceptually
+    equivalent to data (e.g. pixel) space
+
+
+
+
+                 VAE            VAE
+                Image          Image
+               Encoder        Decoder
+
+
+
+
+                     Latent data                                                 56
+Latent Space and Variational Autoencoder (VAE)
+●   Latent Space: a lower-dimensional representational space, but perceptually
+    equivalent to data (e.g. pixel) space
+●   LDM utilizes a model architecture called Variational Autoencoder (VAE) [Arxivʼ13]
+     ○   Convert data btw pixel space and latent space using VAE encoder and decoder
+     ○   Train separately
+
+
+
+
+                    VAE            VAE
+                   Image          Image
+                  Encoder        Decoder
+
+
+
+
+                        Latent data                                                     57
+Latent Diﬀusion Model (LDM): Training
+●   LDM performs diﬀusion process in latent space
+                                                        Use VAE image encoder to encode pixels
+                                                        into latent space
+                                                        Then add noises to generate samples
+                                                        All samples are in latent space
+
+
+
+                                                        Model is trained to make
+                                                        predictions be close to
+                                                        the data samples
+
+  Not used
+ In training
+                       Predicted denoised latent data
+                                                                                                 58
+Latent Diﬀusion Model (LDM): Training
+●   LDM performs diﬀusion process in latent space
+                                                        Use VAE image encoder to encode pixels
+                                                        into latent space
+                                                        Then add noises to generate samples
+                                                        All samples are in latent space
+
+
+
+                                                        Model is trained to make
+                                                        predictions be close to
+                                                        the data samples
+
+  Not used                                                           Text
+ In training                                                         Condition
+                       Predicted denoised latent data
+                                                                                                 59
+Latent Diﬀusion Model (LDM): Inference
+●   LDM performs diﬀusion process in latent space
+
+
+                                                    Text encoder is used to encode textual
+                                                    prompt
+
+                                                    In text-to-image generation, VAE image
+                                                    encoder is not used as generation starts from
+                                                    random latent noise
+
+
+                                                    Diﬀusion process is done
+                                                    in latent space, not pixel space
+
+
+
+                                                                                               60
+   (Latent) Diﬀusion Transformers (DiT)
+    ●     Convolution-based U-Net lacks scalability
+
+
+
+
+                                         Diﬀusion
+                                         (U-Net)
+
+
+
+                                       Convolutional neural network (CNN) based
+
+
+
+U-Net: Convolutional Networks for Biomedical Image Segmentation [MICCAI’15]
+Scalable Diﬀusion Models with Transformers. [CVPR23]                              61
+   (Latent) Diﬀusion Transformers (DiT)
+    ●     Higher Gflops, lower FID (better), better scalability
+
+
+
+
+                                         Diﬀusion
+                                       Transformer
+
+
+
+
+U-Net: Convolutional Networks for Biomedical Image Segmentation [MICCAI’15]
+Scalable Diﬀusion Models with Transformers. [CVPR’23]                         62
+   Example of Diﬀusion Models
+       OpenAI DALL-E                           StabilityAI Stable Diﬀusion                     Midjourney
+
+
+
+
+https://www.marktechpost.com/2022/11/14/how-do-dall·e-2-stable-diﬀusion-and-midjourney-work/                63
+   Compute Characteristics of Diﬀusion Models
+    ●     Diﬀusion is really compute intensive although model size is small
+          compared to LLM
+
+                  Model            Params            GPU                              Throughput
+
+             Stable Diﬀusion XL      2.6B                                             11.83 images/s
+                                                    8xH100
+                 Llama2 70b          70B                                            15875.80 tokens/s
+
+
+             Stable Diﬀusion XL      2.6B                                             2.30 images/s
+                                                   1xGH200
+                 Llama2 70b          70B                                             4067.52 tokens/s
+
+                                                                   * Used 20 inference steps per image generation.
+
+
+                                                                                                                     64
+Benchmark data from MLPerf Inference: https://mlcommons.org/benchmarks/inference-datacenter/
+  Stable Diﬀusion in HuggingFace
+    ●    HF provides a library called diﬀusers for diﬀusion models train/inference
+                Model from hub                                                           Library
+
+
+
+
+import torch
+from diﬀusers import StableDiﬀusion3Pipeline
+
+
+pipe = StableDiﬀusion3Pipeline.from_pretrained("stabilityai/stable-diﬀusion-3-medium")
+prompt = "a photograph of an astronaut riding a horse"
+image = pipe(prompt).images[0]
+   Towards General Any-to-Any Multimodal LLM
+
+
+
+
+                                               66
+NextGPT (ICML’24)
+   Towards General Any-to-Any Multimodal LLM
+
+
+
+
+                    Thatʼs ALL?
+
+                                               67
+NextGPT (ICML’24)
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        68
+ What are LLM agents?
+
+● Complex tasks need multi-hop
+  reasoning and acting
+ ○ Observe current environment
+ ○ Remember past actions
+ ○ Use diﬀerent tools to adjust their responses
+   based on the situation
+
+● Completing the tasks requires
+  fundamental abilities
+ ○ Reasoning
+ ○ Multimodality handling
+ ○ Tool use proficiency
+
+
+
+                                                  69
+ What can LLM agents do?
+
+● Sample GAIA questions
+
+● Solutions require
+  multiple inference steps
+
+
+
+
+                             70
+ What can LLM agents do?
+
+● Sample GAIA questions
+
+● Solutions require
+  multiple inference steps
+
+● Need access to external
+  tools (e.g., web)
+
+
+
+
+                             71
+ What can LLM agents do?
+
+● Sample GAIA questions
+
+● Solutions require multiple
+  inference steps
+
+● Need access to external tools
+  (e.g., web)
+
+● Answers are unlikely to be
+  found in plain text in training
+  data
+
+                                    72
+ LLM Agent Components
+● LLM agents require
+ ○ Structured plan - break down complicated
+   tasks into smaller, more manageable parts
+ ○ Memory to track progress - short-term
+   memory and long-term memory
+ ○ Access to necessary tools - Model Context
+   Protocol (MCP)
+
+
+
+
+                                               73
+ LLM Agent Components
+● LLM agents require
+ ○ Structured plan - break down complicated
+   tasks into smaller, more manageable parts
+ ○ Memory to track progress - short-term
+   memory and long-term memory
+ ○ Access to necessary tools - Model Context
+   Protocol (MCP)
+
+● Workflow can become quite complex
+ ○ Single-path - Chain of Thought (CoT)
+ ○ Multi-path - CoT - Self-Consistency (CoT-SC)
+ ○ Single-hop - Reasoning and Acting (ReAct)
+ ○ Multi-hop - Tree of Thought (ToT)
+
+
+
+
+                                                  74
+ LLM Agent Components
+● LLM agents require
+ ○ Structured plan - break down complicated
+   tasks into smaller, more manageable parts
+ ○ Memory to track progress - short-term
+   memory and long-term memory
+ ○ Access to necessary tools - Model Context
+   Protocol (MCP)
+
+● Workflow can become quite complex
+ ○ Single-path - Chain of Thought (CoT)
+ ○ Multi-path - CoT - Self-Consistency (CoT-SC)
+ ○ Single-hop - Reasoning and Acting (ReAct)
+ ○ Multi-hop - Tree of Thought (ToT)
+
+● Each component has multiple options
+
+                                                  75
+ReAct Agent Example
+
+
+
+
+                      76
+ReAct Agent Example - Reasoning & Acting
+
+
+
+
+                                           77
+ReAct Agent Example - MCP ToolKit
+
+
+
+
+                                    78
+Single-agent Conversation
+
+
+
+
+                            79
+Multi-agent Conversation
+
+
+
+
+                           80
+Agenda
+●   Overview of GenAI
+     ○   From Transformers to LLMs
+     ○   Multi-modal Models (Any-to-Text)
+     ○   Diﬀusion Models (Text-to-Any)
+     ○   LLM AI Agent
+●   Overview of Systems for GenAI
+     ○   A high-level landscape of systems challenges
+●   Please ask questions if you donʼt get something
+
+
+
+
+                                                        81
+Recap
+●   Transformers
+     ○   Training on next token prediction and doing autoregressive text generation.
+     ○   It works pretty well!
+●   Scaling laws
+     ○   More parameters and more data shall make your model even better.
+     ○   Scale up more and more! We havenʼt seen it significantly slow down yet.
+●   Which brought us …
+
+
+
+
+                                                                                       82
+Unprecedented scale
+●   Unprecedented scale of adoption
+     ○   ChatGPT passed 1 million users in 5 days and has 800 million weekly active users now.
+     ○   Why? Transformers worked pretty well.
+●   Unprecedented scale of ML workloads
+     ○   Llama 4 series pre-training took 7.4 million GPU hours. OpenAI GPT OSS 2.1 million.
+     ○   One pre-training job can use 100k GPUs, and there are plans to scale further.
+     ○   We donʼt know how many GPUs are serving ChatGPT, but itʼs probably a fair amount.
+     ○   Why? Scaling laws fueled the fad, and it has not betrayed us yet.
+
+
+
+
+                                                                                                 83
+Unprecedented scale
+
+
+
+             With great scale
+    comes great systems challenges
+
+
+                                     84
+Pre-training
+●   Much compute and memory requirements
+●   Much GPU
+     ○   Like, 100k or more for a single training run
+     ○   We are already in the era of multi-datacenter training
+     ○   How are we going to split one model training into 100k+ GPUs?
+●   Much communication
+     ○   The 100k GPUs need to talk to each other
+     ○   If not optimized well, expensive GPUs are going to spend all their lives doing communication
+●   Much power and energy
+     ○   An H100 GPU draws anywhere between 100 to 700 W during training, and we have 100k of it
+     ○   Building power plants take years but we need that power now
+●   Much failure
+     ○   Say a GPU fails at any moment with probability 0.01%
+     ○   The probability of no GPUs failing is (1 - 0.0001)100000 = 0.00004538                          85
+Post-training
+●   All the problems of pre-training
+●   Unprecedented adoption also brought about so many requirements
+     ○   Be friendly
+     ○   Be helpful
+     ○   Donʼt hallucinate
+     ○   Do reasoning to solve challenging problems (but also donʼt take forever)
+     ○   Understand multimodal (image, video, audio) inputs
+     ○   Generate multimodal content, too
+●   After pre-training, there are typically tens of post-training phases with
+     ○   Supervised fine-tuning (SFT)
+     ○   Reinforcement learning (RL)
+          ■ Diﬀerent environments and rewards
+          ■ Not all rewards are trivial to define
+
+                                                                                    86
+Inference serving
+●   1% gain amounts to a lot if youʼre serving ChatGPT
+     ○   Every drop of eﬀiciency gain is precious!
+●   LLM text generation has a very distinct computation characteristic
+     ○   Generating the first output token: computation ops > memory ops (compute-bound)
+     ○   All other output tokens: computation ops < memory ops (memory-bound)
+     ○   Memory management is key!
+     ○   Multi-model model text generation balance diﬀerent modalities
+●   Diﬀusion models are mostly compute-bound
+●   Many use cases and application requirements
+     ○   Conversational
+     ○   Agents - workflow, control plane and data plane
+●   ⇒ More and more complex and heterogeneous model architectures
+
+                                                                                           87
+Infrastructure
+●   Keeping a datacenter with O(10,000) GPUs in it healthy and optimized is hard
+●   Power management
+     ○   Getting power is the first grand challenge
+     ○   Power management at datacenter-scale is challenging (e.g., mitigating fluctuations)
+●   Datacenter networking
+     ○   Large amounts of bursty communication during training
+     ○   One straggler bottlenecks the whole training job
+●   Hardware heterogeneity
+     ○   Especially accelerators (GPUs, TPUs, MTIAs, etc.)
+     ○   (1) You canʼt get enough of one type, and (2) relying on a single type introduces supply risks
+●   Multi-datacenter training makes all of the above even harder
+
+
+                                                                                                          88
+Advanced Scalable Systems
+●   ML advances → Scalability challenges for systems
+●   We manage to build systems that scale → Accelerates ML advances
+●   Itʼs a great time to be alive and building!
+
+
+
+
+                                                                      89
+

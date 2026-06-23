@@ -1,0 +1,1037 @@
+      Distributed Training Basics
+CSE 585 Advanced Scalable Systems for Agentic AI
+
+                         Jan 20, 2026
+                           Shiqi He
+          Adapted from materials originally created by
+                      Jae-Won Chung
+Shiqi He
+●   Bio
+     ○    3rd year PhD student working with Mosharaf
+     ○    https://tctower.github.io/
+●   Background
+     ○    2020 – 2023: Eﬀicient Machine Learning, Federated Learning
+     ○    2023 – now: Agentic AI Systems, Eﬀicient Multimodal Models, Diﬀusion Serving
+●   Three lectures
+     ○    Jan 15 (Thu) - Systems for AI Basics
+     ○    Jan 20 (Tue) - Distributed Training Basics
+     ○    Feb 10 (Tue) - Inference Basics
+
+
+
+
+                                                                                         2
+Agenda
+●   LLM Training Stack
+●   Training Parallelism
+     ○   Data, tensor, and pipeline parallelism
+     ○   Case study
+          ■ How tensor parallelism is executed by the stack
+●   More System Challenges
+     ○   Post-training
+     ○   Multimodal models & diﬀusion models
+     ○   Fault tolerance
+     ○   Power and Energy Management
+●   Please ask questions if you donʼt get something
+
+
+                                                              3
+Agenda
+●   LLM Training Stack
+●   Training Parallelism
+     ○   Data, tensor, and pipeline parallelism
+     ○   Case study
+          ■ How tensor parallelism is executed by the stack
+●   More System Challenges
+     ○   Post-training
+     ○   Multimodal models & diﬀusion models
+     ○   Fault tolerance
+     ○   Power and Energy Management
+●   Please ask questions if you donʼt get something
+
+
+                                                              4
+(Unoﬃcial) Textbooks
+●   How to Scale Your Model (Google DeepMind)
+     ○   Theoretical analysis of computations that are important to LLMs
+     ○   Arithmetic intensity, compute- and memory-bound, roofline, back-of-the-envelope estimations
+●   The Ultra-Scale Playbook (Hugging Face)
+     ○   Training LLMs on GPU Clusters
+     ○   Various types of training parallelisms, implications on compute, memory, and communication
+●   Use as references
+     ○   Each thing will take at least a week of full-time reading (itʼs worth it, though)
+     ○   Itʼs a fast-evolving field; the only way to be relevant is to continuously read
+
+
+
+
+                                                                                                       5
+GPT-1 117M (OpenAI, 2018)
+●   1 month on 8 GPUs = 8 GPUs x 30 x 24 hours = 5,760 GPU-hours
+
+
+
+
+                                                                   6
+GPT-OSS 120B (OpenAI, Aug 2025)
+ ●    2.1 million GPU-hours = 30 years if it were on 8 GPUs
+        ○    So they probably used a bit more GPUs than 8
+
+
+
+
+gpt-oss-120b & gpt-oss-20b Model Card
+                                                              7
+Llama 3 405B (Meta AI, Jul 2024)
+ ●    30.84 million GPU hours on 16,384 H100 GPUs
+        ○    This translates to 78 days – nearly three months
+
+
+
+
+The Llama 3 Herd of Models (left), Llama 3.1 405B Instruct model REAMDE on Hugging Face Hub (right)
+                                                                                                      8
+Essential Layers – Computation
+●   Programming the GPU
+     ○   Low-level: CUDA (C++ extension)
+
+
+
+
+                            ●   Body of the kernel is for one thread
+                            ●   Every thread runs the exact same code
+                            ●   Threads’ i values (thread index) are different
+
+
+
+                                                                                 9
+Essential Layers – Computation
+●   Programming the GPU
+     ○   Low-level: CUDA (C++ extension)
+
+
+
+
+         ●   Body of the kernel is for one thread
+         ●   Every thread runs the exact same code
+         ●   Threads’ i values (thread index) are different
+
+
+
+                                                              10
+Essential Layers – Computation
+●   Optimized kernels are hard to write
+●   Kernel libraries
+     ○   cuBLAS (linear algebra), cuDNN (deep learning), cuRAND (random number generation)
+     ○   FlashAttention (all kinds of attention)
+     ○   FlashInfer (all sorts of kernels relevant to LLM serving)
+
+
+
+
+                                                                                             11
+Essential Layers – Computation
+●   Optimized kernels are hard to write
+●   Kernel libraries     Insanely optimized matrix multiplication kernel
+
+     ○    cuBLAS (linear algebra), cuDNN (deep learning), cuRAND (random number generation)
+     ○    FlashAttention (all kinds of attention)
+     ○    FlashInfer (all sorts of kernels relevant to LLM serving)
+
+
+
+
+                                                                                              12
+Essential Layers – Communication
+ ●    NCCL
+        ○    Point-to-point (P2P): Sending data between from one GPU to another
+        ○    Collective communication
+              ■ All-Reduce
+
+
+
+
+NCCL Collective Operations                                                        13
+Essential Layers – Communication
+ ●    NCCL
+        ○    Point-to-point (P2P): Sending data between from one GPU to another
+        ○    Collective communication
+              ■ All-Reduce, Reduce-Scatter
+
+
+
+
+NCCL Collective Operations                                                        14
+Essential Layers – Communication
+ ●    NCCL
+        ○    Point-to-point (P2P): Sending data between from one GPU to another
+        ○    Collective communication
+              ■ All-Reduce, Reduce-Scatter, All-Gather
+
+
+
+
+NCCL Collective Operations                                                        15
+Essential Layers – Communication
+ ●    NCCL
+        ○    Point-to-point (P2P): Sending data between from one GPU to another
+        ○    Collective communication
+              ■ All-Reduce, Reduce-Scatter, All-Gather
+
+
+
+
+NCCL Collective Operations                                                        16
+Essential Layers – Training Framework
+●   Where everything meets: PyTorch
+     ○   Write tensor computations with a Pythonic API
+     ○   Define neural network modules to train
+     ○   Just write forward computations, and PyTorch Autograd will figure out backward for you
+
+
+
+
+                                                                                                  17
+Essential Layers – Training Framework
+●   Where everything meets: PyTorch
+     ○   PyTorch also lets you launch collective communication with tensors
+
+
+
+
+                                                                              18
+Essential Layers – Training Framework
+●   Distributed training system
+     ○   NVIDIA Megatron-LM and NeMo, Microsoft DeepSpeed, PyTorch/Meta TorchTitan
+     ○   Composes PyTorch-level APIs to actually make training happen across 16k GPUs
+     ○   Input
+           ■ Model definition (nn.Module)
+           ■ Dataset (sequence of batches) – training, validation, and test sets
+           ■ Hardware specs and parallelism configuration
+
+
+
+
+                                                                                        19
+Agenda
+●   LLM Training Stack
+●   Training Parallelism
+     ○   Data, tensor, and pipeline parallelism
+     ○   Case study
+          ■ How tensor parallelism is executed by the stack
+●   More System Challenges
+     ○   Post-training
+     ○   Multimodal models & diﬀusion models
+     ○   Fault tolerance
+     ○   Power and Energy Management
+●   Please ask questions if you donʼt get something
+
+
+                                                              20
+Parallelism in Large Model Training
+●   Pipeline parallelism
+
+
+
+
+           Batch                           Large Model                        Output
+
+
+
+
+                     ●     You have an H100 GPU (80GB VRAM)
+                     ●     You have a 70B model ⇒ 140GB in half precision
+                     ●     Memory capacity is a hard constraint; everything
+                           must fit within GPU memory
+
+
+                                                                                       21
+Parallelism in Large Model Training
+●   Pipeline parallelism
+
+
+
+
+           Batch
+                             Stage      Stage     Stage      Stage   Output
+                               1          2         3          4
+
+
+
+
+                     ●     You have an H100 GPU (80GB VRAM)
+                     ●     Now each stage weight takes up 35GB
+
+
+
+
+                                                                              22
+Parallelism in Large Model Training
+●   Pipeline parallelism
+
+
+          μBatch
+          μBatch
+                             Stage      Stage     Stage      Stage   Output
+                               1          2         3          4
+          μBatch
+
+
+
+
+                     ●     You have an H100 GPU (80GB VRAM)
+                     ●     Now each stage weight takes up 35GB
+
+
+
+
+                                                                              23
+Parallelism in Large Model Training
+ ●    Pipeline parallelism
+        ○    Four stages, eight microbatches
+        ○    Schedule: GPipe
+
+
+
+
+Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM, SC, 2021   24
+Parallelism in Large Model Training
+ ●    Pipeline parallelism
+        ○    Four stages, eight microbatches
+        ○    Schedule: GPipe, 1F1B
+
+
+
+
+Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM, SC, 2021   25
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                              g
+                                                                                       h
+
+              h                                g                      g                                 h
+                                                        ReLU
+      b       x        xh    W1           b    y1               b    y2      xg      W2             b   y
+
+
+
+                                               y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                     26
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                            g/4 g/4 g/4 g/4
+                                                                                       h
+
+               h                                  g                   g                                 h
+                                                         ReLU
+      b     All GPUs   xh                     b   y1            b    y2      xg      W2             b   y
+
+
+
+                                                  y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                     27
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                            g/4 g/4 g/4 g/4
+                                                                                         h
+
+               h                                  g/4 g/4 g/4 g/4              g                        h
+                                                                    ReLU
+      b     All GPUs   xh                     b                            b   y2   xg   W2         b   y
+
+
+
+                                                        y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                     28
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                            g/4 g/4 g/4 g/4
+                                                                                                      h
+
+               h                                  g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4                 h
+                                                                    ReLU
+      b     All GPUs   xh                     b                            b                     xg   W2   b   y
+
+
+
+                                                        y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                            29
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                            g/4 g/4 g/4 g/4
+                                                                                                        h
+
+                                                  g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                                h
+                                                                    ReLU                          g/4
+      b     All GPUs   xh                     b                            b                     xg/4       b   y
+                                                                                                  g/4
+
+
+
+
+                                                        y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                             30
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+                                                                                                                  h
+
+                                                                                                            b   GPU 1
+                            g/4 g/4 g/4 g/4
+                                                                                                        h         h
+                                                  g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                            b   GPU 2
+                                                                    ReLU                          g/4
+      b     All GPUs   xh                     b                            b                     xg/4             h
+                                                                                                  g/4
+                                                                                                            b   GPU 3
+
+                                                                                                                  h
+
+                                                        y = ReLU(xW1)W2                                     b   GPU 4
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                 31
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+                                                                                                                  h
+
+                                                                                                            b   GPU 1
+                            g/4 g/4 g/4 g/4
+                                                                                                        h         h
+                                                  g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                            b   GPU 2
+                                                                    ReLU                          g/4
+               x
+            All GPUs   xh                     b                            b                     xg/4             h     All-Reduce
+                                                                                                  g/4
+                                                                                                            b   GPU 3
+
+                                                                                                                  h
+
+                                                        y = ReLU(xW1)W2                                     b   GPU 4
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                       32
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                            g/4 g/4 g/4 g/4
+                                                                                                        h
+
+                                                  g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                                   h
+                                                                    ReLU                          g/4
+      b     All GPUs   xh                     b                            b                     xg/4       b   All GPUs
+
+                                                                                                  g/4
+
+
+
+
+                                                        y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                    33
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                             g/4 g/4 g/4 g/4
+                                                                                                           h
+
+                                                   g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                                                 h
+                                                                     ReLU                          g/4
+      b     All GPUs    xh                     b                            b                     xg/4                    b   All GPUs
+
+                                                                                                   g/4
+
+
+                                                                                                    Row Parallel Linear
+                   Column Parallel Linear
+                                                         y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                                  34
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                             g/4 g/4 g/4 g/4
+                                                                                                           h
+
+                                                   g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                                                 h
+                                                                     ReLU                          g/4
+      b     All GPUs    xh                     b                            b                     xg/4                    b   All GPUs
+
+                                                                                                   g/4
+
+
+                                                                                                    Row Parallel Linear
+                   Column Parallel Linear
+                                                         y = ReLU(xW1)W2
+                                                         Can we reverse the order?
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                                  35
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                              g
+                                                                                       h
+
+              h                                g                      g                                 h
+                                                        ReLU
+      b       x        xh    W1           b    y1               b    y2      xg      W2             b   y
+
+
+
+                                               y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                     36
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                              g
+                                                                                       h
+                       h/4
+              h                                g                      g                                 h
+                       h/4                              ReLU
+      b       x        x                  b    y1               b    y2      xg      W2             b   y
+                       h/4
+
+                       h/4
+
+
+
+                                               y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                     37
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○        A generic category for whenever a single operationʼs weights are split into N devices
+       ○        Important example: Two-layer MLP
+
+                                        g
+                                                                                           h
+                                  h/4
+          h/4   h/4   h/4   h/4                    g                      g                                 h
+                                  h/4                       ReLU
+      b                           x          b     y1               b    y2      xg      W2             b   y
+                                  h/4
+
+                                  h/4
+
+
+
+                                                   y = ReLU(xW1)W2
+
+
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                         38
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○        A generic category for whenever a single operationʼs weights are split into N devices
+       ○        Important example: Two-layer MLP
+                                                             g
+
+                                                      b    GPU 1
+                                          g
+                                                             g                                 h
+                                  h/4
+          h/4   h/4   h/4   h/4                       b                             g                       h
+                                                           GPU 2
+                                  h/4                                  ReLU
+      b                           x                          g
+                                                                               b    y2   xg    W2       b   y
+                                  h/4
+
+                                                      b    GPU 3
+                                  h/4
+
+                                                             g
+
+                                                      b    GPU 4             y = ReLU(xW1)W2
+                                  Now you can’t apply ReLU, unless another
+                                    All-Reduce collective is inserted here
+
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                         39
+Parallelism in Large Model Training
+ ●   Tensor parallelism
+       ○    A generic category for whenever a single operationʼs weights are split into N devices
+       ○    Important example: Two-layer MLP
+
+                             g/4 g/4 g/4 g/4
+                                                                                                             h
+
+                                                     g/4 g/4 g/4 g/4              g/4 g/4 g/4 g/4    g/4
+               h                                                                                                                   h
+                                                                       ReLU                          g/4
+      b     All GPUs    xh                       b                            b                     xg/4                    b   All GPUs
+
+                                                                                                     g/4
+
+
+                                                                                                      Row Parallel Linear
+                   Column Parallel Linear
+                                                           y = ReLU(xW1)W2
+                                                           Extending to Attention:
+                                     (1) Must consider num_heads, which can restrict valid TP sizes.
+                                     (2) Kernel sensitivity is higher for Attention (e.g, FlashAttention).
+
+Note: ReLU(a) = max(a, 0) – Elementwise                                                                                                    40
+Parallelism in Large Model Training
+●   Data parallelism
+     ○   Replicate whole pipelines and run them in parallel
+
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+
+
+
+                                                                                41
+Parallelism in Large Model Training
+●   Data parallelism
+     ○   Replicate whole pipelines and run them in parallel
+
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+                                                                                42
+Parallelism in Large Model Training
+●   Data parallelism
+     ○   Replicate whole pipelines and run them in parallel
+
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output   All-Reduce
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+                                                                                             43
+Parallelism in Large Model Training                                                                  AR
+                                                                                                AR
+
+●   Data parallelism                                                                  AR
+                                                                                           AR
+
+
+     ○   Replicate whole pipelines and run them in parallel
+
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output   All-Reduce
+                                  1           2          3       4
+           μBatch
+
+           μBatch
+           μBatch
+                                Stage       Stage      Stage   Stage   Output
+                                  1           2          3       4
+           μBatch
+
+
+                                  AR         AR          AR     AR                               44
+3D Parallelism for Nemotron-4 340B
+ ●    Putting it together
+
+
+
+
+Nemotron-4 340B Technical Report, NVIDIA, 2024   45
+Other Forms of Parallelism
+ ●    Context parallelism
+        ○    Long-context training (e.g., 1M) leads to OOM (out of memory) - O(N^2)
+
+
+
+
+Megatron Core: Context Parallelism, NVIDIA, 2023                                      46
+Other Forms of Parallelism
+ ●    Context parallelism
+        ○    Long-context training (e.g., 1M) leads to OOM (out of memory) - O(N^2)
+        ○    Recomputing activations introduce significant overheads (~30% with full recompute)
+        ○    Enlarging TP (tensor parallelism) makes compute too short to overlap communication latencies
+
+
+
+
+Megatron Core: Context Parallelism, NVIDIA, 2023                                                            47
+Other Forms of Parallelism
+ ●    Context parallelism
+        ○    Long-context training (e.g., 1M) leads to OOM (out of memory) - O(N^2)
+        ○    Recomputing activations introduce significant overheads (~30% with full recompute)
+        ○    Enlarging TP (tensor parallelism) makes compute too short to overlap communication latencies
+        ○    Intermediate activations of all layers are sharded across multiple GPUs along sequence dimension
+                                                                           ●    AG/RS: all-gather in forward and
+                                                                                reduce-scatter in backward
+                                                                           ●    RS/AG: reduce-scatter in forward and
+                                                                                all-gather in backward
+                                                                           ●    /AG: no-op in forward and all-gather in
+                                                                                backward
+
+
+
+                                                                                 Total GPU = TPxCPxPPxDP
+
+
+
+Megatron Core: Context Parallelism, NVIDIA, 2023                                                                          48
+Other Forms of Parallelism
+ ●    Expert parallelism
+        ○    MoE layer replaces the every other Transformer feed-forward layer
+
+
+
+
+GShard: Scaling Giant Models with Conditional Computation and Automatic Sharding, Google, 2020   49
+Other Forms of Parallelism
+ ●     Expert parallelism
+         ○    MoE layer replaces the every other Transformer feed-forward layer
+         ○    Put each expert on a diﬀerent GPU with a capacity factor
+
+
+
+
+                                                                       ●   If the tokens are unevenly dispatched then certain experts will
+                                                                           overflow, these tokens will not being processed by this layer
+                                                                               ○    Denoted by dotted red lines
+                                                                       ●   A larger capacity factor alleviates this issue, but also increases
+                                                                           computation and communication costs
+                                                                               ○    Depicted by padded white/empty slots
+
+
+
+
+Switch Transformers: Scaling to Trillion Parameter Models with Simple and E cient Sparsity, Google, 2021                                 50
+Agenda
+●   LLM Training Stack
+●   Training Parallelism
+     ○   Data, tensor, and pipeline parallelism
+     ○   Case study
+          ■ How tensor parallelism is executed by the stack
+●   More System Challenges
+     ○   Post-training
+     ○   Multimodal models & diﬀusion models
+     ○   Fault tolerance
+     ○   Power and Energy Management
+●   Please ask questions if you donʼt get something
+
+
+                                                              51
+Essential Layers – Training Framework
+●   Where everything meets: PyTorch
+     ○   PyTorch also lets you launch collective communication with tensors
+
+
+
+
+                                                                              52
+Essential Layers – Computation
+●   Programming the GPU
+     ○   Low-level: CUDA (C++ extension)
+     ○   High-level: Triton (Python)
+
+
+
+
+                            ●   Body of the kernel resembles single-threaded
+                            ●   Programming model is closer to PyTorch
+                                                                               53
+Essential Layers – Training Framework
+●   Where everything meets: PyTorch
+     ○   PyTorch also lets you launch collective communication with tensors
+
+
+
+
+                                                                              54
+Essential Layers – Communication
+                                        torch.distributed calls NCCL APIs internally
+ ●    NCCL
+        ○    Point-to-point (P2P): Sending data between from one GPU to another
+        ○    Collective communication                              PyTorch handles NCCL communicator initialization,
+              ■ All-Reduce (ncclAllReduce)                          buffer management, process group management,
+                                                                       synchronization with other async computations, etc.
+
+
+
+
+NCCL Collective Operations                                                                                                   55
+Essential Layers – Training Framework
+●   Where everything meets: PyTorch
+     ○   PyTorch also lets you launch collective communication with tensors
+
+                                                                 Congratulations! You’ve successfully computed
+                                                                       two matmuls across four GPUs.
+
+
+
+
+                                                                                                           56
+Agenda
+●   LLM Training Stack
+●   Training Parallelism
+     ○   Data, tensor, and pipeline parallelism
+     ○   Case study
+          ■ How tensor parallelism is executed by the stack
+●   More System Challenges
+     ○   Post-training
+     ○   Multimodal models & diﬀusion models
+     ○   Fault tolerance
+     ○   Power and Energy Management
+●   Please ask questions if you donʼt get something
+
+
+                                                              57
+More System Challenges
+●   RLHF = Reinforcement Learning with Human Feedback
+
+
+
+
+                                                        58
+More System Challenges
+●   RLHF = Reinforcement Learning with Human Feedback
+
+
+
+
+                                                        59
+More System Challenges
+●   RLHF = Reinforcement Learning with Human Feedback
+
+
+
+
+                                                        60
+More System Challenges
+●   RLHF = Reinforcement Learning with Human Feedback
+
+
+
+
+                                                        61
+More System Challenges
+●   RLHF = Reinforcement Learning with Human Feedback
+
+
+
+
+                                                        62
+More System Challenges
+ ●    RLHF = Reinforcement Learning with Human Feedback
+        ○    Data skewness leads to longer round time and unbalanced workloads
+
+
+
+
+AReaL: A Large-Scale Asynchronous Reinforcement Learning System for Language Reasoning, NeurIPS, 2025   63
+More System Challenges
+ ●    RLHF = Reinforcement Learning with Human Feedback
+        ○    Data skewness leads to longer round time and unbalanced workloads
+        ○    Pipeline bubbles exist across diﬀerent training stages
+
+
+
+
+Optimizing RLHF Training for Large Language Models with Stage Fusion, NSDI, 2025   64
+More System Challenges
+ ●      Multimodal models and diﬀusion models
+            ○   Model contains both trainable and frozen components
+
+
+
+
+     Text
+
+                                               LLM
+                                                                                          Not
+                                              Decoder                                    used
+                                                                                           In
+                   Vision                                                              training
+  Image           Encoder
+                                Adapter
+
+
+                                                                                                  Predicted denoised latent data
+
+
+DiffusionPipe: Training Large Diffusion Models with Efficient Pipelines, MLSys, 2024                                               65
+More System Challenges
+ ●      Multimodal models and diﬀusion models
+            ○   Model contains both trainable and frozen components
+                 ■ Require new pipeline parallelism strategies
+
+
+
+
+     Text
+
+                                               LLM
+                                                                                          Not
+                                              Decoder                                    used
+                                                                                           In
+                   Vision                                                              training
+  Image           Encoder
+                                Adapter
+
+
+                                                                                                  Predicted denoised latent data
+
+
+DiffusionPipe: Training Large Diffusion Models with Efficient Pipelines, MLSys, 2024                                               66
+More System Challenges
+ ●     Multimodal models and diﬀusion models
+         ○    Model contains both trainable and frozen components
+               ■ Require new pipeline parallelism strategies
+         ○    Diﬀerent modalities have diﬀerent amount of computation with input data.
+
+
+
+
+Efficient Distributed MLLM Training with Cornstarch, UMich, 2025                         67
+More System Challenges
+ ●     Fault Tolerance
+         ○    Failures can happen any time and any stages in the training
+               ■ Leading to lower training throughput
+         ○    Recover from previous checkpoints is expensive
+
+
+
+
+Oobleck: Resilient Distributed Training of Large Models Using Pipeline Templates, UMich, SOSP, 2023   68
+More System Challenges
+ ●    Power and Energy Management
+        ○    Not all forward and backward computations are on the
+             critical path of computation
+        ○    Non-critical computations running at their maximums
+             peed are not wasting energy
+
+
+
+
+Reducing Energy Bloat in Large Model Training, UMich, SOSP, 2024    69
+Distributed Training System
+●   NVIDIA Megatron-LM and NeMo, Microsoft DeepSpeed, PyTorch/Meta TorchTitan
+●   Composes PyTorch-level APIs to actually make training happen across 16k GPUs
+●   Input
+     ○   Model definition (nn.Module)
+     ○   Dataset (sequence of batches) – training, validation, and test sets
+     ○   Hardware specs and parallelism configuration
+●   The reality
+     ○   Everything is intermixed with everything else
+     ○   You need to write your model in a parallelism-aware manner
+     ○   Your parallelism implementation has to be model-aware
+     ○   Even simple optimizations can lead to numerics issues                   At the same time, these are also
+                                                                               fantastic, impactful, and very difficult
+                                                                                   challenges left to be solved!
+                                                                                                                     70
+

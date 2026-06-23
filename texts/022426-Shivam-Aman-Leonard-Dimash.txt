@@ -1,0 +1,717 @@
+Beyond Scheduling:
+Architectural Scaling of LLM
+Inference
+Feb. 24th, 2026
+Shivam, Dimash, Aman, Leonard
+LLM Inference is a Systems Problem
+Model size ↑
+Context windows ↑
+User concurrency ↑
+Serving efficiency ↓
+
+
+Why LLM Serving Is Hard ?
+     •    Context windows → Exploding
+     •    Models → Massive
+     •    Requests → Heterogeneous
+     •    GPUs → Expensive
+Common Issues addressed in both papers
+Resource Mismatch
+Core issue: Workload variance breaks fixed parallelism.
+
+
+KV Cache Growth
+Core issue: Memory footprint evolves dynamically per request
+
+Phase Interference
+Core issue: Mixing Prefill and Decoding on the same GPU creates bottlenecks
+Why are GPUs Idle ?
+Static Parallelism Assumptions
+Most systems assume:
+
+ ●     Fixed tensor parallel degree
+ ●     Fixed pipeline stages
+ ●     Fixed instance allocation
+
+But:
+
+ ●     Prefill phase ≠ Decode phase
+ ●     Short decode ≠ Long decode        Core issue: Parallelism is decided once, but
+ ●     Resource needs change over time   workload evolves.
+Fundamental Orthogonal Problems
+Axis            Problem             What Changes             Bottleneck
+
+Time Variance   Prefill vs Decode   Request phase & length   Underutilization
+                Imbalance
+
+Spatial         Parallelism &       GPU / Expert placement   Communication
+Distribution    Communication
+                Inefficiency
+
+
+  LoongServe solves across Time axis
+  MegaScale-Infer optimizes along Space axis
+LoongServe
+Efficiently Serving Long Context LLMs with
+Elastic Sequence Parallelism
+The Context Window Revolution & Resource Crisis
+ The Trend: LLM context windows are expanding
+ to 1M+ tokens (e.g., Claude-3, Gemini-1.5,
+ LWM).
+ The Problem: Unprecedented resource
+ demands:
+  ●   Memory: A 1M context requires ~488GB
+      for Key-Value (KV) cache alone, far
+      exceeding current single-GPU capacities.
+  ●   Compute: Attention complexity is
+      quadratic to sequence length, making long
+      sequences extremely intensive.
+The Process and Variance of LLM Inference
+Phase Variance: Inference consists of two
+distinct phases:
+ ●   Prefill: Processes all input tokens in
+     one iteration to build the KV Cache.
+     Highly compute-intensive.
+ ●   Decoding: Generates tokens
+     one-by-one, computing KV caches only
+     for new tokens. Primarily
+     memory-bound.
+Types of Parallelism
+
+Parallelism      Definition         Key Limitation in Serving
+Type
+
+Model (Tensor)   Partitions model   Static Configuration: The Degree of
+Parallelism      parameters         Parallelism (DoP) is fixed at launch;
+(TP)             (weights) across   changing it requires a minutes-long
+                 multiple GPUs.     system restart.
+
+Sequence         Partitions input   Limited Scope: Traditionally only
+Parallelism      sequences across   supports the compute-intensive prefill
+(SP)             GPUs; instances    phase with a fixed DoP.
+                 communicate
+                 during attention
+                 layers.
+Limitations of Existing Serving Systems
+1.   Static Parallelism and Resource Mismatch
+ ●   The Constraint: Traditional systems use Static Model
+     Parallelism (e.g., Tensor Parallelism) fixed at startup.
+ ●   The Inefficiency: One static setting must handle
+     both 1K and 1M token requests.
+      ○ High Degree of Parallelism (DoP) helps long
+          requests but introduces massive communication
+          overhead for short ones.
+
+The Wall: Changing the DoP requires a system restart,
+leading to downtime and lost throughput.
+Limitations of Existing Serving Systems
+
+ 2. The Communication Overhead of
+ Disaggregation
+  ● The Strategy: Split GPUs into "Prefill
+      Nodes" and "Decoding Nodes."
+  ● The Bottleneck: Reactive Migration.
+  ● The Cost: Moving a 488GB KV cache
+      across the network takes seconds—often
+      longer than the inference time itself.
+  ● Result: The system spends more time
+      moving data than actually computing
+      answers.
+Limitations of Existing Serving Systems
+
+ 3. GPU Memory Fragmentation
+ The Issue: Locality Constraint.
+ The Impact:
+  ●   A request's KV cache is traditionally locked to a
+      specific GPU or fixed GPU group.
+  ●   If Group A is full and Group B has space, Group B
+      cannot "help" Group A.
+
+ Result: The system rejects new requests even though
+ there is free memory across the cluster.
+Proposed Sol. : Elastic Sequence Parallelism
+Definition: Adjusts the Degree of Parallelism (DoP) at the
+iteration level for each individual request.
+Mechanism: Partitions the input sequence across a
+variable number of GPUs using Sequence Parallelism (SP)
+principles.
+Dynamic Adaptation:
+ ●   Prefill: Scales UP (High DoP) to utilize massive GPU
+     compute and minimize Time-to-First-Token (TTFT).
+ ●   Decoding: Scales DOWN (Low DoP) to reduce
+     inter-GPU communication overhead and maximize
+     total system throughput.
+Potential Drawbacks of ESP
+The Elasticity Overhead:
+ ●   The "Migration Tax": Changing parallelism normally triggers massive data transfers (KV
+     cache migration).
+ ●   The Constraint: Moving 1M tokens across the network can take seconds, negating the
+     speed gains of scaling.
+
+The Scheduling Complexity:
+
+ ●   The Multi-Dimensional Decision Space: The scheduler must simultaneously decide:
+      1. Which requests to batch.
+      2. How many GPUs to assign (DoP).
+      3. Where to place them in the cluster.
+ ●   The Time Wall: Decisions must be made in milliseconds to match the speed of LLM
+     iterations.
+LoongServe Architecture Overview
+●   Global Manager: The centralized controller that
+    receives requests, monitors the status of all GPU
+    resources, and executes the scheduling strategy.
+
+●   Elastic Instances: Dynamic groups of GPUs that
+    execute the model layers.
+
+●   Unified Distributed KV Cache Pool: A
+    cluster-wide memory abstraction where KV
+    caches are stored and managed across all
+    available GPU nodes.
+Elastic Instances
+                                                           Prefill          Decode
+ Elastic Instances are the minimum units
+ of execution
+
+ 2 main types of elastic scaling:
+   - Scale down after prefill              Computational
+                                            Complexity
+   - Scale up during decode
+
+ 1 additional:
+   - Optional scale down during decode
+      to save resources                                              Time
+Zero Overhead Elastic Scaling
+ Proactive Scale-Down
+   - solves zero overhead elastic scale-down
+   - reuses existing communication
+      mechanisms
+        - Sequence Parallelism already sends
+           key-value tensors
+Zero Overhead Elastic Scaling
+ Distributed decoding
+  - solves zero overhead elastic scale-up
+
+  -   Single Master Distributed Decoding:
+        - Single master leads decode phase of a request
+        - Other instances help with computing attention layers and send results to
+           master
+        - Other instances don’t have to store KV cache so no migration
+
+  -   Multi-master is an optimization to avoid being resource bound by 1 master
+Global Manager
+ 4 components:
+
+ ●   Scaling Information Base (SIB)
+ ●   Dispatcher
+ ●   Scheduler
+ ●   Elasticity Controller
+Global Manager - Dispatching
+ Dispatching Goal: send requests to begin the prefill phase (in FIFO order)
+
+  -   Determine the number of requests that can be dispatched this iteration
+
+
+
+ Constraints:
+
+ ●    GPU memory constraint: dispatching should not cause eviction
+ ●    GPU compute constraint: maintain tipping point between compute-bound
+      and mem-bound
+Global Manager - Elastic Instance Allocation
+ After determining which requests to dispatch,
+ Goal: allocate elastic instances to serve those requests
+
+ Allocation strategy:
+ 1. Allocate idle instances
+ 2. Allocate instances with smallest KV caches
+ 3. Repeat until Cost > Gain
+Global Manager - Batching
+ Previously, we’ve determined which requests to dispatch and which elastic
+ instances to use
+
+ Batching Goal: assign individual elastic instances to individual requests
+
+ Batching Strategy:
+
+ 1.   Group requests by input sequence length
+ 2.   Group instances by location & unused KV cache slots
+ 3.   Run equation to minimize latency
+Global Manager - Elastic Scaling Plan
+ Scaling Down:
+  - done proactively, because decode does not benefit from more DoP
+  - Use minimum # elastic instances that doesn’t run out of memory
+ Scaling Up:
+  - done when GPU compute / memory becomes insufficient
+       - detects this by profiled batch size threshold
+ When instances receive new scaling plans:
+  - instances complete their current iteration and reassign in the next
+Evaluation - Experimental Setup
+ Basic Idea: Run an LLM with different serving systems on different datasets
+
+  -   Model: LWM-1M-Text (~ Llama-2)
+  -   Hardware: 1 server with 8 GPUs
+  -   Datasets:
+       -   3 datasets (ShareGPT, L-Eval, LV-Eval)
+       -   Mixed dataset by combing above 3 datasets
+  -   Baseline: Compared against 4 other serving systems
+       -   vLLM
+       -   DeepSpeed-MII
+       -   LightLLM w/ SplitFuse
+       -   DistServe
+Evaluation - Metrics
+ 3 key evaluation metrics:
+
+ ●   Per-token latency
+      ○   End-to-end latency / input length
+ ●   Input latency
+      ○   Prefill phase time / input length
+ ●   Output latency
+      ○   Decoding phase time / input length
+
+
+
+
+ Additionally: P90 Goodput
+Evaluation - Mixed Dataset
+  -   Total throughput improves by ~5x (4.64, 3.85, 5.81)
+Evaluation - Effect of Increasing Input Length
+Evaluation - Additional Metrics
+ ●   Multi-node performance: Throughput improves by ~2x
+ ●   P90 Goodput: Improves by ~2x
+ ●   Elastic scale-up:
+      ○   2.87x throughput improvement
+      ○   Up to 10% overhead
+ ●   Elastic scale-down:
+      ○   2x throughput improvement
+      ○   2% overhead
+MegaScale-Infer
+Serving Mixture of Experts at Scale with
+Disaggregated Expert Parallelism
+Mixture-of-Experts (MoE)
+Mainstream architecture for large-scale
+LLMS.
+
+Key idea: Make each expert focus on
+predicting the right answer for a subset of
+cases
+
+The FFN is replaced by multiple experts.
+
+Routing activates only top-k expert per
+input token.
+Mixture-of-Experts (MoE)
+• Final Output: Weighted sum of selected experts’ outputs.
+• Enables sub linear scaling of FLOPs as model size increases, without
+  compromising quality.
+
+
+
+
+                                                               Does lower Computational
+                                                               Complexity mean lower
+                                                               Computational Cost ??
+MoE reduces FLOPs — but has communication and utilization
+bottlenecks
+
+
+
+
+So, the question becomes:
+How do we serve xillion-parameter sparse models across
+thousands of GPUs without overwhelming the network ?
+How to Achieve Efficient MoE Inference
+Motivation: Prefill and Decode have fundamentally different hardware characteristics.
+
+Prefill Decode Disaggregation: Execute the prefill and decode in different phases on
+different nodes.
+
+   Avoids phase interference and allows us to optimize each phase based on its workload.
+
+
+When to use ?
+• Long generations
+• Imbalanced phases
+• Cost optimization
+• High decode load
+• Batch efficiency
+How to Achieve Efficient MoE Inference
+
+Expert Parallelism: Partition the parameters to different nodes at granularity of experts.
+
+   Tokens must be sent to experts located on different nodes. Outputs gathered back.
+
+
+
+
+ This introduces many to many (M2N) token exchange between attention and expert nodes.
+Autoregressive Generation of LLMs & MoE
+
+                      Prefill                    Decode
+
+     Attention   Compute Intensive          Memory Intensive
+
+
+                                       Memory Intensive to Compute
+       FFN       Compute Intensive
+                                     Intensive as batch size increases
+
+
+     Experts     Compute Intensive     Reduced Compute Intensity
+MoE Inference: Issues in Decoding Phase
+• [Attention] : Memory Intensive nature of Attention cause Low GPU Utilization.
+
+• [FFN]: Sparsity in MoE causes small per-expert batch size, hence low compute intensity.
+Initial Approach: Attention-FFN Disaggregation
+
+
+• Independent Scaling: Replicate
+  attention modules to increase
+  decoding batch size per expert for
+  FFN modules.
+
+• Heterogeneous Deployment:
+  Optimize cost by deploying specific
+  hardware for each model.
+Challenge: Dependency leads to Idle Resources
+• Due to sequential nature of batch computation, only a portion of resources can be used
+  in parallel.
+
+• Idle time while waiting for outputs to be transmitted over network.
+
+        Attention       11                              12
+                                            Bubbles
+                                                                         Bubbles
+                                                                   12
+           A2E                   11
+
+          Expert                       11                    Bubbles
+                                                                        12
+
+           E2A                                   11                                12
+Challenge: High Performance M2N Communication
+Independent Scaling requires M2N and
+N2M communication with M attention
+GPUs and N expert GPUs.
+
+Existing libraries result in significant
+performance degradations.
+
+Problems with NCCL:
+
+• Designed for collectives, not sparse
+  M2N
+• Data Copy overhead
+• Group synchronization overhead.
+• Instability at higher percentiles
+Mega Scale Infer
+
+     Disaggregate       Ping Pong Pipeline   High Performance
+   Expert Parallelism         Parallel          M2N Library
+    Decouple             Alternate           Accelerate
+    attention and        partitions to       many-to many
+    expert modules.      eliminate           token exchange
+    Assign them to       pipeline bubbles    across GPUs
+    separate GPUs
+Disaggregate Expert Parallelism
+●   Architectural Separation:
+     ○   Attention Pool (M nodes) replicate KV cache
+     ○   Expert Pool (N nodes) host distributed experts
+
+●   Parallelism Strategy
+     ○   Expert Parallelism across expert GPUs
+     ○   Tensor Parallelism within each pool
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention
+     Time = Ta
+
+      A2E
+     Time = Tc
+
+    Expert
+     Time = Te
+
+      E2A
+     Time = Tc
+
+
+                                                                     Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11
+     Time = Ta
+
+      A2E
+     Time = Tc
+
+    Expert
+     Time = Te
+
+      E2A
+     Time = Tc
+
+
+                                                                     Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11
+     Time = Ta
+
+      A2E               11
+     Time = Tc
+
+    Expert
+     Time = Te
+
+      E2A
+     Time = Tc
+
+
+                                                                     Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11
+     Time = Ta
+
+      A2E               11
+     Time = Tc
+
+    Expert                   11
+     Time = Te
+
+      E2A
+     Time = Tc
+
+
+                                                                     Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11
+     Time = Ta
+
+      A2E               11
+     Time = Tc
+
+    Expert                   11
+     Time = Te
+
+      E2A                          11
+     Time = Tc
+
+
+                                                                     Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11         21             31                  41
+     Time = Ta
+
+      A2E               11             21                  31                  41
+     Time = Tc
+
+    Expert                        11                  21                  31             41
+     Time = Te
+
+      E2A                                        11                  21             31        41
+     Time = Tc
+
+
+                                                                                                   Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11         21             31                  41                  12
+     Time = Ta
+
+      A2E               11             21                  31                  41
+     Time = Tc
+
+    Expert                        11                  21                  31                  41
+     Time = Te
+
+      E2A                                        11                  21                  31        41
+     Time = Tc
+
+
+                                                                                                        Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11         21             31                  41                  12
+     Time = Ta
+
+      A2E               11             21                  31                  41                  12
+     Time = Tc
+
+    Expert                        11                  21                  31                  41             12
+     Time = Te
+
+      E2A                                        11                  21                  31             41        12
+     Time = Tc
+
+
+                                                                                                                       Time
+Ping Pong Parallel Pipeline
+Overlap communication with computation through multiple micro batches.
+
+   Attention      11         21             31                  41                  12                  22                  32                  42
+     Time = Ta
+
+      A2E               11             21                  31                  41                  12                  22                  32                  32
+     Time = Tc
+
+    Expert                        11                  21                  31                  41                  12                  22                  32             42
+     Time = Te
+
+      E2A                                        11                  21                  31                  41                  12                  22             32        42
+     Time = Tc
+
+
+                                                                                                                                            Time
+Ping-Pong Pipeline Parallelism
+
+Objective: Reduce GPU idle time
+                                           What if Ta < Te
+Requirements:                                                         x   x   x    12
+
+
+• Ta ≈ Te (Balance attention and expert)                         11
+                                                                              11
+
+
+
+
+                                                Ta: attention Tc: communication m: # of batch
+
+                                                Te: expert   Tf: max{attention, expert}
+Ping-Pong Pipeline Parallelism
+
+Objective: Reduce GPU idle time
+                                  What if Tc > Ta
+Requirements:                                               x    12
+                                               11
+• Tc < Ta (Hide communication)                       11
+                                                           11
+
+
+
+
+                                        Ta: attention Tc: communication m: # of batch
+
+                                        Te: expert   Tf: max{attention, expert}
+Ping-Pong Pipeline Parallelism
+
+Objective: Reduce GPU idle time
+                                            What if m=2
+Requirements:                                                 x x
+
+• m ≥ 2 × (1 + Tc/Tf) (Enough batches)
+
+m ≥ 3 for fast communication Tc/Tf ≤ 1/2,
+pipeline stage latency ≤ 3Tf
+
+m ≥ 4 for slow communication Tc/Tf > 1/2,        Ta: attention Tc: communication m: # of batch
+pipeline stage latency > 3Tf
+                                                 Te: expert    Tf: max{attention, expert}
+Ping-Pong Pipeline Parallelism
+
+Objective: Reduce GPU idle time
+
+Takeaways:
+
+• Ta ≈ Te (Balance attention and expert)
+
+• Tc < Ta (Hide communication)
+
+• m ≥ 2 × (1 + Tc/Tf) (Enough batches)
+                                           Ta: attention Tc: communication m: # of batch
+
+                                           Te: expert   Tf: max{attention, expert}
+                                                   Ca, Ce :memory capacity   Pa, Pe : parameter size
+
+                                                   Na , Ne: Max of TP size   Nm , Ne: Max of batch size
+
+Deployment Plan Search
+Objective: Maximize throughput per cost
+while meeting SLOs
+
+
+ 1.   Iterate over TP size
+
+ 2.   Memory constraints
+
+ 3. Balance # of Attention Node
+ → Ta ≈ Te (Balance attention and expert)
+
+ 4. Simulate best micro-batch size for SLOs
+ subject to m ≥ 2 × (1 + Tc/Tf) (Enough batches)
+Heterogeneous Deployment
+• Higher memory bandwidth (H20) for Memory Bound Attentions
+• Higher FLOPS (L40S) for Computation Bound FFN Experts
+High Performance M2N Communication Library
+Recall the challenges of M2N communication: “NCCL is bad”
+
+• Data Copy to CPU Host Creates Overhead
+• P2P Group Operation Lacks of Scale
+• Additional Group Operation Overhead etc.
+High Performance M2N Communication Library
+  Proper Synchronization
+
+
+
+
+ RDMA: GPU-to-NIC copies
+Evaluation Setup
+• Testbed:
+    • Homogeneous Cluster: NVIDIA 80GB Ampere
+    • Heterogeneous Cluster: NVIDIA H20 and L40S
+
+• Models
+    • Mixtral-8x22B
+    • DBRX
+    • Scaled-MoE
+
+• Baseline
+    • vLLM
+    • TensorRT-LLM
+Results: Homogeneous Cluster
+Improves Decoding Throughput per GPU by up to 7.11x and 1.90x compared to baselines.
+
+Reason: Disaggregated Expert Parallelism increases batch size per expert and GPU utilization
+Results: Heterogeneous Cluster
+Improves Decoding Throughput per GPU by up to 3.24x and 1.86x compared to baselines.
+
+Reason: Cost-effective choice of heterogeneous GPUs
+Results: M2N Library Performance
+Better Median Latency and Tail Latency, fully utilizing bandwidth
+Ablation Study
+Number of micro-batches              Number of attention nodes
+
+ ●   m=3 is enough for most models    ●   8 attention nodes is the balance
+Deployment Experience
+Expert Balance                                  Attention Balance
+      ● Load imbalance among experts             ● Difference sequence lengths
+      ● Decode loads are stable among experts ● Batch composition to balance latency
+      ● Prefill loads are various among experts
+Conclusion
+Distributed LLM serving requires dynamic resource allocation for varying loads
+
+
+LoongServe (Elastic Sequence Parallelism)   MegaScale-Infer (Disaggregated Expert Parallelism)
+
+ ●   Sequence Parallelism                    ●   Mixture of Experts (MoE)
+
+ ●   Temporal elasticity between prefill,    ●   Spatial disaggregation of attention and expert
+     decode, and longer decode phases            for independent scaling
+
+ ●   Change DoP in different phases and      ●   Balance attention and expert nodes and
+     Optimize KV-cache locality between          Optimize M2N communication
+     phases
+Thank You!
+

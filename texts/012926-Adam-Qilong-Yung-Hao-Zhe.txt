@@ -1,0 +1,587 @@
+Pre-Training：
+
+Auto-Parallelization
+    Adam Kuca, Qilong Wang, Yung-Hao Liao, Zhe Jiang
+
+                       1/29/2026
+
+
+
+                                                       1
+Alpa:
+Automating Inter- and Intra-Operator
+Parallelism for Distributed Deep Learning
+
+
+
+                                            2
+Background: Distributed Deep Learning
+Modern LLMs are getting larger for better performance
+● Data
+● Model
+
+
+Q: Can’t ﬁt in a single machine. How to solve this?
+→ Parallelism
+                                                        3
+Data Parallelism
+                   1. Replicate Model
+                   2. Split Data
+                   3. Synchronize Gradients
+
+                   E.g. Pytorch DDP
+
+                   MODEL MUST FIT INTO
+                   MEMORY!
+                                              4
+What if the model is too large?
+
+
+
+
+          How to partition the computational graph?
+                                                      5
+Operator Parallelism
+
+
+
+
+Inter-Operator Parallelism   Intra-Operator Parallelism
+
+
+                                                          6
+Why Inter- and Intra-Operator?
+
+
+
+
+                                 7
+Operator Parallelism
+1. Inter-operator parallelism (e.g. device placement,
+   pipeline parallelism and their variants)
+    ○   different operators to different devices
+    ○   device underutilization (“bubbles”) - dependency issues
+2. Intra-operator parallelism (e.g. data parallelism,
+   Megatron-LM’s tensor model parallelism)
+    ○   partition operators and execute different partitions in parallel
+    ○   heavier communication - high bandwidth required
+                                                                           8
+Problem with Manual Annotation
+
+
+
+
+                                 9
+What is Alpa?
+“Alpa is a compiler which automates model-parallel
+training of large deep learning (DL) models by
+generating execution plans that unify data, operator,
+and pipeline parallelism.”
+
+
+
+
+                                                        10
+Structure of Alpa
+
+
+
+
+                    11
+What is Alpa?: Search method
+ Color: different devices
+ Dash: different pipeline stages
+
+
+
+
+                                   12
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      13
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      14
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      15
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      16
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      17
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      18
+           Inter-Operator Parallelism (Pass 1)
+
+
+                         (1)             (2)
+(1) Total pipeline latency time of all stages
+(2) Pipelined execution time for the rest of B−1
+microbatches
+
+
+
+
+                                                   19
+          Inter-Operator Parallelism (Pass 1)
+                                           (1)        Pipeline slicing
+
+
+                                                                           (2)
+
+
+
+                                                       (3)
+
+(1)   How many latency the remaining stages require   (2) Current Stage execution time
+  ●   s (stages): How many stages left                + Remaining time for all stages’ execution (Recursive)
+  ●   k: current operator                             (3) Constraint, abandon if > tmax
+  ●   d (devices): How many devices left
+  ●   tmax: bottleneck constraint
+                                                                                                           20
+Inter-Operator Parallelism (Pass 1)
+
+
+
+
+                                      21
+      Intra-Operator Parallelism (Pass 2)
+
+
+
+                          Stage        Submesh
+
+
+Solved by Integer Linear Programming
+
+
+
+                                                 22
+ Intra-Operator Parallelism (Pass 2)
+Computation + Communication Cost of node v   Resharding cost of edge (v,u)
+
+                                                                     Focus on com cost
+
+
+
+
+                                                                                         23
+Runtime Orchestration
+
+
+
+
+                        24
+Runtime Orchestration
+
+
+
+
+                        25
+Evaluation
+Models (size: B):   Specs:
+● GPT-3             ● 8 nodes, 64 GPUs
+● GShard MoE        ● Each node: AWS EC2 p3.16xlarge
+● Wide-ResNet         with
+                       ○ GPU: 8 * NVIDIA V100 16GB
+                       ○ vCPUs: 64
+                       ○ Mem: 488GB
+
+
+                                                       26
+Evaluation
+
+
+             x: Out of Mem
+
+
+
+
+                             27
+Evaluation
+
+
+
+
+             28
+Limitations & Future improvements
+● Alpa can only deal with “static graph”
+  → All tensor shapes must be known at compilation time.
+
+● Inter-op pass pipelined with only static linear schedule
+
+● Does not model communication cost between different
+  stages.
+
+                                                             29
+PartIR: Composing SPMD Partitioning
+Strategies for Machine Learning (optional)
+
+
+
+                                             30
+  Why auto compilation is not enough?
+   ● Unpredictability
+   ● Long compilation time
+
+automatic partitioning +
+known and easy-to-apply
+manual strategies
+
+                                        31
+What is PartIR?
+● hardware-and-runtime agnostic NN partitioning
+  system.
+
+1. Expressive
+2. Decoupled
+3. Predictable
+
+                                                  32
+FSMoE:
+A Flexible and Scalable Training System
+for Sparse Mixture-of-Experts Models
+
+
+
+                                          33
+FFN Layer -> MoE Layer
+
+
+
+
+[1706.03762] Attention Is All You Need   34
+The Big LLM Architecture Comparison
+       Mixture of Experts (MoE)
+   Our Task: e.g. Sentence Boundary Detection
+
+                                        Gate + Order
+
+
+
+
+A Visual Guide to Mixture of Experts (MoE)
+Paradigms of Parallelism (DP, MP, EP & ESP)
+
+
+
+
+Assumption:
+                                                        ●   Mixture-of-Experts Layer (Red Box)
+  ●   The group of MP and ESP matches the
+                                                        ●   Expert Parallelism (2 experts: Green & Blue)
+      number of GPUs per node.
+                                                        ●   Expert-Sharding Parallelism (2 GPUs within each ESP group)
+  ●   Expert’s model is considerably large,
+                                                              ○    Green: Expert #1 (GPU #1 and #2)
+      preventing it from fitting entirely on a single
+                                                              ○    Blue: Expert #2 (GPU #3 and #4)                       37
+      GPU.
+Communication Overhead Dominates MoE Training Time
+   ●   Communication overhead typically contributes over 50% to the overall training
+        ○ Necessity of optimizing communication performance
+
+
+
+
+                                                                                       38
+                                                              Motivations:
+
+    Overview of FSMoE                                          ●
+                                                               ●
+                                                                     A Flexible MoE framework
+                                                                     Optimizing Network Communication
+                                                               ●     Optimizing Forward and Backward Separately
+                                                               ●     Co-Design in Backward Propagation and
+●   Modularized Operations                                           Gradient Synchronization
+     ○   Support all MoE layer components
+     ○   Gating function, data layout, collective communication, expert
+         computation, etc.
+
+●   Adaptive Optimal Scheduling Algorithm
+     ○   Pipeline intra-node and inter-node communications with computation
+     ○   Improve training efficiency in common DP + MP + EP + ESP scenarios
+
+●   Adaptive Gradient Partitioning Method
+     ○   Overlap gradient aggregation with computation
+     ○   Avoid contention between inter-node communications
+
+●   Results
+     ○   Outperform Tutel and DeepSpeed-MoE by 1.18×~3.01× on GPT-2 and
+         Mixtral with 32/48 GPU clusters                                                                     39
+Scheduling                       Backward Only
+
+
+
+
+             Inter-node Comm.
+
+
+
+
+              Intra-node Comm.
+                                                 40
+Optimized Scheduling of Tasks
+     Assumption: The group of MP and ESP is aligned with the number of GPUs in a node.
+
+Tasks to Schedule:                            Hardware Communication:
+ ● Intra-node communications                   ● Intra-node communications
+      ○   ESP-AllGather                               ○   Faster, Shared Memory or NVLink
+      ○   ESP-ReduceScatter                           ○   e.g., NVLink bandwidth: 900 GB/s
+ ●   Inter-node communications                  ●   Inter-node communications
+      ○   AlltoAll Dispatch/Combine                   ○   Slower, InﬁniBand or Ethernet
+      ○   Gradient-Allreduce                          ○   e.g., 8×200 Gb/s NICs
+                                                                → 100 GB/s peak bandwidth
+ ●   Computing tasks
+      ○   Expert computation
+      ○   (Attention computation)
+
+            Goal: Design a new schedule to pipeline all time-consuming
+            communications and computing tasks                                               41
+                                                     inter-node
+4 Schedules                                          intra-node
+
+              (a) AlltoAll Dispatch: sequentially
+
+
+              (b) Tutel/PipeMoE w/ Gradient-AllReduce:
+              AlltoAll & experts; AllReduce & non-MoE parts
+
+              (c) FSMoE w/o partitioning gradient:
+              Inter-node comm & Intra-node comm
+
+              (d) FSMoE w/ partitioning gradient：
+              Further overlap with AllReduce                  42
+Optimize Pipeline Degree r
+● r: number of chunks per MoE layer pipeline
+● Linear Models           # of communication message
+                   elapsed time   startup time transmission time per byte
+
+       AlltoAll:
+     AllGather:
+ ReduceScatter:                                          Tradeoff of r
+        Expert:                                                             43
+7 Constraints
+●   Q1 (inter vs intra):
+●   Q2 (exp hides a2a):
+●   Q3 (exp hides intra):
+●   Q4-7 (backpropagation):
+    ○   Q4: a2a > ag, and exp > a2a
+    ○   Q5: a2a > ag, exp ≈ a2a
+    ○   Q6: a2a > ag, exp < intra-node
+    ○   Q7: a2a <= ag, exp > intra-node
+                                          44
+     4 Cases            r=2
+
+
+(1) Inter-node         (2) Expert
+Q1 ∧ ¬Q2 ∧ Q4     Q1 ∧ Q2 ∧ ¬Q5
+Q1 ∧ Q2 ∧ Q5     ¬Q1 ∧ Q3 ∧ ¬Q7
+¬Q1 ∧ ¬Q3 ∧ Q5
+¬Q1 ∧ Q3 ∧ Q7
+
+(3) AlltoAll        (4) Intra-node
+Q1 ∧ ¬Q2 ∧ ¬Q4       Q1 ∧ ¬Q2 ∧
+                               ¬Q4
+Find Optimal Pipeline Degree r
+                     Sequential Least Squares Programming
+                      ● Iteratively ﬁnd local optimal until
+                          global optimal
+                      ● Constrained minimization
+
+
+                     ● For each case, solve f w/
+                        SLSQP to get candidate r
+                      ● Pick the r with smallest
+                        time cost
+                                                              46
+Scheduling for Backpropagation
+● AllReduce and Inter-node MoE communications
+  share the same bandwidth
+● The optimal for forward is no longer optimal
+● Goal: maximize overlap of Gradient-AllReduce
+  with MoE pipeline
+
+
+                                                 47
+  Scheduling for Backpropagation
+  ● Performance Model:          startup time
+
+
+
+
+elapsed time   # of communication message      transmission time per bype
+
+  ● Inverse function: the max n in time t
+
+                                                                            48
+Step 1: Calculate Partitioned Gradients
+●   Fill the bubbles with gradient from next layer
+●   Set tar = 0 (ignore backpropagation Gradient-AllReduce)
+●   Run Algo 1 to pick the best r across 4 scheduling cases
+●   Compute the time cost of overlappable parts
+    ○ Dense parts: measured before training
+    ○ Sparse MoE parts:
+
+
+●   Calculate the number of gradient; slice and assign them 49
+Step 2: Optimize Partitioning
+● Assign remaining gradients after step 1
+● Distribute remaining gradients across layers
+   ○ Minimize overall training time
+
+● The optimization will be conducted only once
+  before the training
+
+                                                 50
+Evaluation
+● Methods: Tutel w/ PipeMoE and DeepSpeed-MoE
+● Testbeds:
+
+
+
+              6 nodes, 48     8 nodes, 32
+
+
+                                                51
+Evaluation: Configured Layers
+
+
+
+
+IIO overlap, and gradient partitioning brings speedup up
+to ~1.22x over Tutel across 1458 conﬁgs.                   52
+Evaluation: MoE Models
+FSMoE is the best:
+● MoE
+● Conﬁguration
+● Gating
+
+
+
+
+                         53
+Limitations & Future improvements
+● Assume time cost is linear model
+● Cannot account for changes during training
+   ○ Plan is made before training
+● Performance results can be sensitive to
+  environment setup
+   ○ Hardware and CUDA versions
+● Other routing/gating techniques?
+                                               54
+FlexMoE: Scaling Large-scale Sparse
+Pre-trained Model Training via Dynamic
+Device Placement (optional)
+
+
+
+                                         55
+Main Contributions
+● Fine-grained replicated expert parallelism that
+  selects speciﬁc heavy experts, duplicates them
+  over multiple devices, and spreads the input
+  tokens across the replicas
+● Dynamic expert management mechanism to
+  adaptively adjust the expert-to-device mapping
+  and the assignment of tokens during training
+                                                    56
+With Large Expert Computation…
+● FSMoE: arrange other tasks overlap with expert
+  computation.
+● FlexMoE: spread the long expert computation into
+  multiple short ones.
+
+
+
+
+                                                     57
+Similarities and Differences
+
+
+
+
+                               58
+Similarities between the Two Papers
+● Solved problems:
+   ○ Imbalance between devices
+   ○ Bottleneck from communication at some components
+● Inter/Intra-node communication
+
+
+
+
+                                                        59
+Differences between the Two Papers
+● ALPA
+  ○ General LLM
+● FSMoE
+  ○ Focus on imbalance between AlltoAll and others
+
+
+
+
+                                                     60
+Thank you!
+
+             61
+Image Sources
+ https://research.google/blog/alpa-automated-model-parallel-deep-learning/
+
+ Source: research.google
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+Image Sources
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+
+
+ https://www.usenix.org/conference/osdi22/presentation/zheng-lianmin
+
+ Source: Alpa: Automating Inter- and Intra-Operator Parallelism for Distributed Deep Learning
+

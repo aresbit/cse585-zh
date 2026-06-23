@@ -1,0 +1,824 @@
+Optimizing LLM Inference:
+DistServe & Sarathi-Serve
+Feb. 12th, 2026
+
+Namita, Nandana, Anika, Joshua
+
+
+
+                                 1
+Motivation
+●   LLMs are reshaping the Internet and have
+    widespread applications
+●   However, LLM inference is slow
+●   To keep up with demand, providers have
+    to use excess compute
+●   Both papers want to optimize cost per
+    LLM query - while also prioritizing user
+    experience
+
+
+                                               2
+Motivation
+●   LLMs are reshaping the Internet and have
+    widespread applications
+●   However, LLM inference is slow
+●   To keep up with demand, providers have
+    to use excess compute
+●   Both papers want to optimize cost per
+    LLM query - while also prioritizing user
+    experience
+
+
+                                               3
+LLM Inference is Unique
+
+
+
+
+                          4
+What happens when you send ‘Solve my
+homework’ to ChatGPT?
+Phase 1: Preﬁll
+Reading and Understanding Stage
+
+ ●   Goes through entire prompt,
+     processes all the words
+ ●   Run through transformer layers
+ ●   Compute Attention
+ ●   Produce ﬁrst token AND KV
+     Cache.
+
+
+                                       5
+What happens when you send ‘Solve my
+homework’ to ChatGPT?
+Phase 2: Decode
+Writing Stage
+
+ ●   Autoregressively writes tokens
+ ●   Use previous token as input
+ ●   Produce next token probability
+ ●   Append new K and V to KV
+     cache
+ ●   Repeat
+
+
+                                       6
+Metrics for Inference
+
+
+
+
+                        7
+What happens when you type ‘Solve my homework’ to ChatGPT?
+ Prefill : Reading and Understanding Stage
+
+  ●   Goes through entire prompt,
+      processes all the words - generates
+      the very first word
+  ●   Run through transformer layers
+  ●   Compute Attention
+  ●   Produce first token AND KV Cache.
+
+ Decode : Writing Stage
+
+  ●   Autoregressively writes tokens
+  ●   Use previous token as input
+  ●   Produce next token probability
+  ●   Append new K and V to KV cache
+                                                             8
+  ●   Repeat
+Compute Bound VS Memory Bound
+ Prefill : Compute Bound                       Decode : Memory Bound
+
+ Compute: ██████████████████                   Compute: ██
+
+ Memory: ██                                    Memory: ██████████████████
+
+  ●   During Prefill, we compute Attention -    ●   Less Arithmetic Intensity
+      very intense matrix multiplications!      ●   Lot more memory reads - we read KV
+  ●   GPU is too busy doing math and is             Cache every time we generate a new
+      being FULLY UTILIZED.                         token
+  ●   Hence → computationally heavy             ●   Limited by memory bandwidth
+
+ Do I have enough GPU Compute?                 How long am I waiting on memory?
+
+                                                                                         9
+Prefill vs Decode
+   Prefill Phase                                    Decode phase
+
+   Processes user input                             Generates LLM output
+
+   Metric is TTFT (Time to First Token)             Metric is TPOT (Time per Output
+                                                    Token)
+
+   Parallel processing - compute bound              Autoregressive - memory bound
+
+   Long time per step                               Short time per step, but a lot of steps
+
+   Does not benefit from batching (prompt usually   Benefits from batching
+   saturates GPU because it’s arithmetically
+   intensive!)
+                                                                                              10
+So, what is the Problem?
+Observation:
+
+ ●   Preﬁll = compute-heavy bursts
+ ●   Decode = memory-heavy long tail
+
+
+How do we eﬃciently serve both stages
+together?
+
+How do we get the best of both worlds?
+                                         11
+Previous works
+ FasterTransformer    Orca       vLLM
+
+     May 2022        June 2023   Sept. 2023
+
+
+
+
+                                              12
+Previous Works: Orca & vLLM
+Faster Transformer                        Orca
+ ●   Prioritizes decoding                  ●     Prioritizes preﬁll
+ ●   Limitation: have to wait until all    ●     Limitation: preﬁll can take arbitrarily
+     batches are complete to move on to          long, leading to generation stalls
+     next request
+                     Batch 1
+                  Batch 2
+              Batch 3                                 Prefill
+                   Batch 4
+                     Batch 5                                          Decode
+                      Batch 6                        time = ?
+                      Batch 7
+                      Batch 8
+
+                                                                                           13
+Previous Works: FasterTransformer (NVIDIA)
+1.   Submit a batch of requests
+                                                     Batch 1
+2.   Complete preﬁll phases                       Batch 2
+3.   Complete all decode phases - no new      Batch 3
+     request can enter                             Batch 4
+                                                     Batch 5
+                                                      Batch 6
+ ●   Low TBT                                          Batch 7
+                                                      Batch 8
+ ●   Prioritizes decoding
+ ●   Limited throughput
+
+https://github.com/NVIDIA/FasterTransformer
+                                                                14
+Previous Works: Orca
+1.   Instead of batching by request, batch
+     by iteration
+2.   Whenever GPU becomes available,
+     schedule preﬁll
+
+
+●    Higher throughput
+●    Prioritizes preﬁll
+●    Generation stalls, memory waste
+
+
+                                             15
+Previous Works: vLLM
+1.   Divide KV cache request into blocks
+2.   During attention computation, fetch
+     relevant blocks separately
+
+●    Flexible memory
+●    Still prioritizes preﬁll!
+●    Generation stalls
+
+
+
+                                           16
+DistServe
+Disaggregating Preﬁll and Decoding for
+Goodput-optimized Large Language Model Serving
+
+
+
+                                                 17
+Problem : Currently we Collocate
+●   Preﬁll Stage generates KV Cache which
+    we PASS to Decode Stage.
+●   Both use the same model weights and
+    KV Cache → preﬁll and decode
+    processes are placed on the same GPU
+    so Decode directly has access to the
+    cache.                                  Key Insight:
+
+                                            Decoding slows down because it's waiting
+                                            for Preﬁlling to ﬁnish.
+preﬁll-decode interference
+                                            Preﬁll slows down because more decoding
+                                            jobs take up space in the batch.
+                                                                                       18
+Current issues
+-   Interference: Adding even 1 preﬁll job to
+    a batch of decoding requests slows
+    down both phases
+-   Potential solution: scheduling?
+      - … Scheduling techniques alone
+          cannot entirely alleviate the
+          interference
+-   Preﬁll and decoding have
+    fundamentally different optimization
+    strategies
+
+
+                                                19
+Current issues
+-       Interference: Adding even 1 preﬁll job to
+        a batch of decoding requests slows
+        down both phases
+    -     Potential solution: scheduling?
+
+             -   … Scheduling techniques
+                 alone cannot entirely
+                 alleviate the interference
+
+    -     Preﬁll and decoding have
+          fundamentally different
+          optimization strategies…
+                                                    20
+Parallelism
+Inter-operator parallelism:                  Intra-operator parallelism [2]:
+ ●   Assign sequential layers to different    ●   Partition operators across multiple
+     devices (pipeline)                           devices (parallel)
+ ●   Less frequent communication              ●   Frequent communication
+
+
+
+
+                                                                                        21
+Intra-op Parallelism
+Intra-operator parallelism:
+ ●   Partition each operator across multiple
+     devices
+ ●   Each device executes a portion in
+     parallel
+ ●   Requires frequent communication
+ ●   Improves latency, throughput limited
+
+
+
+
+                                               Du et al. 2024. Liger: Interleaving Intra- and
+                                               Inter-Operator Parallelism for Distributed
+                                               Large Model Inference                          22
+Inter-op Parallelism
+Inter-operator parallelism:
+ ●   Assign each stage of the model to a
+     different device
+ ●   Requests are processed in a pipeline
+ ●   Less frequent communication
+ ●   Improves throughput but not rlly latency
+
+
+
+
+                                                Du et al. 2024. Liger: Interleaving Intra- and
+                                                Inter-Operator Parallelism for Distributed
+                                                Large Model Inference                          23
+    Prefill instance
+●   Intra-op parallelism is favored for lower
+    arrival rates
+●   Inter-op parallelism is favored for higher
+    arrival rates
+
+
+
+
+                                                 24
+    Decoding instance
+
+●   trade-offs between latency and
+    throughput
+●   Intra-op parallelism reduces latency
+    with diminishing returns, caused by
+    communication overhead
+
+
+
+
+                                           25
+    Main idea                               Before
+
+                                        GPU 1
+●   Since preﬁll and decoding are
+    fundamentally different - why not
+    separate them entirely?             GPU 2
+
+●   Place preﬁll and decoding on
+    different GPUs
+                                            After
+●   Optimize each phase in the most
+    appropriate way for that phase      GPU 1
+●   How to communicate between
+    phases??????
+                                        GPU 2
+
+                                                     26
+Colocation Versus Disaggregation
+
+
+
+
+                                   27
+    Prefill instance
+●   TTFT = execution time + queuing delay
+●   Intra-op parallelism is favored for lower
+    arrival rates or tighter SLO
+●   Inter-op parallelism is favored for higher
+    arrival rates or less strict SLO
+●   However, the assumption is uniform
+    prompt length… this is addressed later
+
+
+
+
+                                                 28
+    Decoding instance
+●   Intra-op parallelism is the winner - since
+    we have a lot of decoding jobs
+●   Replication is a valid method if the
+    model is small enough (for both preﬁll
+    and decoding)
+●   Big issue: Transferring the entire KV
+    cache requires a lot of bandwidth!
+     ○   If bandwidth is limited, they use
+         NVLINK → negligible overhead!
+
+
+                                                 29
+Increasing batch size in decoding
+Inter-op Parallelism (Pipeline Stages)                     Intra-op Parallelism (Splitting Operations
+ ●   Let's say your model has 60 layers                    Across GPUs)
+ ●   1 GPU (all 60 layers)
+ ●   2 GPUs (30 layers each)                                ●   1 GPU: 100ms latency
+ ●   4 GPUs (15 layers each)                                ●   2 GPUs (intra-op) (not always 50ms!)
+ ●   Why linear scaling?                                    ●   Why diminishing returns?
+      a. Each GPU becomes a pipeline stage. While                a. Communication overhead: GPUs must
+            GPU-4 ﬁnishes batch A, GPU-3 works on                      synchronize and exchange intermediate
+            batch B, GPU-2 on batch C!                                 results.
+      b. Effect on latency: Doesn't improve! Each           ●   Effect on throughput: Minimal! You're still
+            batch still takes time to go through stages.        processing the same batch, just faster.
+      c. Better throughput → less communication             ●   Better latency!
+            between layers
+                                                                                                               30
+Increasing batch size in decoding
+ ●   Observation : intra-op parallelism reduces   The Strategy:
+     latency with diminishing returns, caused      ●   Stringent TPOT requirements (e.g.,
+     by communication and reduced utilization
+                                                       must be < 30ms):
+     after partitioning.
+                                                   ●   Use intra-op to reduce latency: 1→2→4
+      ○   We’re trying to split math operations        GPUs until you meet the 30ms target
+          but we need to communicate more in       ●   After meeting TPOT, need more
+          the process!
+                                                       throughput:
+Large batch → decode is compute-bound              ●   Switch to inter-op to linearly scale
+→ intra-op parallelism reduces latency,                capacity
+inter-op increases throughput
+
+                                                                                           31
+DistServe’s Contributions
+ ●   Find optimal parallelism strategy for Preﬁll/Decoding Instances.
+      ○ In High Node Aﬃnity Situation → Nodes are connected with high
+          bandwidth network, e.g., InﬁniBand.
+      ○ In Low Node Aﬃnity Situation → GPUs inside one node are connected with
+          NVLINK.
+ ●   Online Scheduling that adapts to workload in real time
+
+Goal : Use the fewest #GPUs to serve as many requests as possible
+while subject to various latency requirements of apps.
+aka Maximize per GPU Goodput
+
+
+                                                                                 32
+High Node Affinity Design
+
+●   KV Cache transmission overhead is negligible (these are REALLY FAST)
+●   We can optimize for Preﬁll and Decode separately in this case → then use
+    replication.
+
+●   New Problem : Find Optimal Parallel Conﬁguration for SINGLE
+    instance (preﬁll/decode) that meets your SLO => % of reqs that meet TTFT
+    requirement (not an easy task!)
+
+
+
+
+                                                                               33
+High Node Affinity Design
+Solution : Build a Simulator
+                                     for every possible
+1.   Learn workload pattern :           parallel
+     rates, input/output length if config  memory
+                                     configurations
+     (from historical data)       less than GPU
+                                      capacity
+2.   Generate a synthetic
+     workload based on patterns
+3.   Simulate each conﬁguration
+      a. Enumerate parallel         simulate prefill
+           conﬁgurations           and decode and
+                                 find max goodput
+      b. Find maximum             via binary search
+           goodput via Binary
+           Search
+4.   Find best conﬁguration!
+                                                          34
+Low Node-Affinity Design
+●   Key Insight : KV Cache transmission occurs between corresponding LAYERS of preﬁll
+    and decode.
+●   Collocate preﬁll and decode segments of SAME layers (Groups of Stages) →
+    intermediate transfer can now occur WITHIN the node which is FAST
+●   Preﬁll Stage 0 only needs to send KV cache to Decode Stage 0, not to Decode Stage 1
+    or 2.
+
+
+
+
+                                                                                          35
+Evaluation                                       Higher than
+                                                normal human
+                                                                 🫨
+                                                 read speed!
+Setup:
+ ●    4 nodes, 32 GPUs : 8 NVIDIA SXM A10080GB GPUs connected with
+      NVLINK.
+ ●    Cross node bandwidth = 25GBps
+ ●    Low bandwidth for cross node → low node aﬃnity algorithm
+Workloads :
+
+Metric : SLO
+Baseline :
+  ●      vLLM - supports collocations
+                            Loose TTFT, tight
+  ●      DeepSpeed - MII - mitigates
+                                 TPOT
+         interference but does not eliminate
+                                                                     36
+                               maximum per-GPU rate the
+                               system can handle to meet
+                                latency requirements for
+Evaluation : Chatbot Results    over 90% of the requests
+
+
+
+
+                                                       37
+Sarathi-Serve
+Taming Throughput-Latency Tradeoff
+in LLM Inference with Sarathi-Serve
+
+
+
+                                      38
+Batching
+● Processing multiple requests together
+  in a single forward pass instead of
+  one at a time.
+● Increasing Batch Size =
+   ○ ↑ the number of tokens processed
+       per iteration.
+   ○ ↑ arithmetic intensity.
+   ○ ↑ GPU utilization.
+   ○ ↑ Throughput (tokens per second)
+
+                                          39
+Current issues                ��
+How can we we maintain    😓
+     low latency
+ with high throughput?!
+
+
+
+
+                              40
+Main Idea - Balanced Hybrid Batches     BUT!
+                                       Can’t do
+                                                it
+                                      random
+ IDEA:                                        ly!
+
+ Fused computation of preﬁll and
+ decodes that reduces bubbles
+
+
+ HOW?
+ Mix decode tokens with chunked
+ preﬁll tokens using chunking and
+ stall-free scheduler!
+                                                     41
+Why This Works?
+● Interleaving:
+   ○ Balances hardware
+      pressure
+   ○ Improves arithmetic
+      intensity
+   ○ Increases GPU utilization
+
+
+
+                                 42
+Design - Chunked Preﬁll
+ ●   Break preﬁll into smaller chunks instead of processing full
+     prompt at once
+ ●   Enables ﬁne-grained scheduling
+ ●   Can ﬁt into decode bubble windows
+
+
+BUT…..How do you choose the right chunk size?
+ ●   Too large → cannot ﬁt into pipeline gaps
+ ●   Too small → scheduling overhead increases
+ ●   Sarathi chooses based on
+      ○ pipeline’s token budget
+      ○ decode cadence                                             43
+Design - Stall-Free Scheduling
+● Dynamically schedules:
+  ○ Decode tokens
+  ○ Preﬁll chunks
+● Ensures no stage goes idle
+● Maintains continuous pipeline execution
+
+
+
+                                            44
+Design - Stall-Free Scheduling
+BUT…..HOW?
+                       Algorithm:
+    1. Always admit all ongoing decodes into the batch.
+       2. Add partially completed preﬁlls (chunked).
+       3. Admit new requests if token budget allows.
+
+
+
+                                                          45
+Token Budget
+ ● Total pipeline capacity per scheduling iteration
+ ● Decode tokens are admitted ﬁrst (latency
+   priority)
+ ● Remaining capacity = Token Budget
+    ○ Safe slack in the pipeline
+    ○ Maximum additional tokens that can be
+        inserted without delaying decode
+
+
+
+
+                                                      46
+Why is this better than the competition?
+ ●   Currently, continuous batching:
+      ○ Improves memory eﬃciency
+      ○ Reduces fragmentation
+ ●   But:
+      ○ Does not eliminate pipeline
+          bubbles
+
+ ●   Sarathi:
+      ○ Fixes pipeline-level
+         ineﬃciency!!
+
+
+                                           47
+    Evaluation of Sarathi-Serve
+●   Multiple open weight models (7B-180B)
+    and GPU conﬁgurations (1-8 GPUs, 1-2
+    nodes)
+●   Two open datasets
+     ○ openchat_sharegpt4
+     ○ arxiv_summarization (longer context)
+●   Compared against vLLM and Orca
+●   Objectives:
+     ○ Maximum load under SLO constraints
+     ○ Effect of parallelism (TP, PP)
+     ○ Chunked preﬁll overhead
+     ○ Ablation study of features
+●   Details released for reproducibility
+                                              48
+Workload Evaluation
+●   SLO: Model- and hardware-speciﬁc time
+    between tokens objective
+     ○ Strict: 5x decode time
+     ○ Relaxed: 25x
+
+
+
+
+                                            49
+Throughput-Latency Tradeoff
+●   P99 TBT latency SLO, strict/relaxed
+●   vLLM generation stalls limit capacity
+      ○ Preﬁll-prioritizing scheduler
+●   Sarathi-Serve varies token budget to
+    increase capacity
+
+
+
+
+                                            50
+    Parallelism
+●   vLLM w/ Tensor Parallelism scales
+    poorly
+      ○ High communication overhead
+      ○ High latency -> low capacity
+      ○ Performance drops in strict
+         setting - pipeline bubbles
+●   Sarathi-Serve: chunked preﬁlls reduce
+    execution time variation -> capacity
+    increase
+      ○ (4-way TP within node, 2-way PP
+         across nodes)
+      ○ 1.48x relaxed capacity increase
+      ○ 3.6x strict capacity increase
+                                            51
+    Ablation Study
+●   Chunked preﬁll overhead on runtime:
+     ○ Smaller chunks, higher overhead
+     ○ At most ~25%
+●   Chunked preﬁlls and hybrid batching
+    work best together
+     ○ Chunked preﬁlls: Preﬁll chunks are
+         slightly ineﬃcient
+     ○ Hybrid batching: Long preﬁlls can
+         still create generation bubbles
+
+
+
+
+                                            52
+    DistServe vs. Sarathi-Serve
+●   DistServe can eliminate preﬁll-decode
+    interference
+●   DistServe achieves better TTFT: preﬁlls
+    can be executed with maximum
+    eﬃciency
+●   Sarathi-Serve achieves higher
+    throughput: bubbles are removed
+●   Disaggregation requires KV cache
+    migration after preﬁll: communication
+    bottleneck
+
+
+
+                                              53
+DistServe vs. Sarathi-Serve in Practice
+DistServe                                     Sarathi-Serve
+ ●   Better for applications with strict      ●   Better when balancing latency,
+     latency requirements                         throughput in an application
+ ●   Better for more GPUs with dedicated      ●   Better in cost-constrained,
+     clusters for preﬁll and decode               lower-compute applications
+ ●   Potential application: large-scale       ●   Potential application: smaller-scale,
+     chatbot deployment with strict latency       cost eﬃcient interactive applications
+     requirements                                 with variable traﬃc/workloads
+
+
+
+
+                                                                                          54
+      Caveat: Evaluation Flaws
+On Evaluating Performance of LLM Inference Systems [1]
+ ● Agrawal et al. argue some evaluations aren’t representative of true performance
+DistServe:
+ ● vLLM, DistServe, DeepSpeed-MII use different codebases
+ ● Parameters like chunk, batch sizes not documented in certain cases
+ ● Limited to short-context scenarios (max preﬁll of 2k, decode of 200)
+Sarathi-Serve:
+ ● 5s TBT P99 bounds in “relaxed” setting not practical
+ ● P99 TBT extensively covered, median not
+
+
+
+
+                                                                                     55
+      References
+[1] Amey Agrawal, Nitin Kedia, Anmol Agarwal, Jayashree Mohan, Nipun Kwatra, Souvik
+Kundu, Ramachandran Ramjee, and Alexey Tumanov. 2025. On Evaluating Performance
+of LLM Inference Serving Systems. Retrieved from https://arxiv.org/abs/2507.09019
+
+[2] Du, Wei, Jiang, Cheng, Huang, Chen, Lu. 2024. Liger: Interleaving Intra- and
+Inter-Operator Parallelism for Distributed Large Model Inference. Retrieved from
+https://dl.acm.org/doi/pdf/10.1145/3627535.3638466
+
+
+
+
+                                                                                      56
+Margins
+Keep the bottom and sides of your slides clear.
+Universal Design beneﬁts all users, and whitespace
+improves readability.
+
+
+
+
+                                                     57
+   Protect the bottom margin.
+   Closed captioning on Zoom will appear at the bottom of the screen.
+
+   Keep the bottom margin clear to avoid overlapping your images or text. The teal
+   arrows at the bottom of these slides mark off the captioning area.
+
+
+
+
+Zoom captions appear here:
+“Good morning, and welcome to my session on the importance of…
+                                                                                     58
+Typography
+Keep fonts as large as possible.
+Use no more than 2 fonts, and use bold, italics, CAPS sparingly.
+Use appropriate contrast combinations.
+
+
+
+
+                                                                   59
+As far as font size goes, go big.
+In this template, the default font sizes
+ ● title 48pt
+ ● subtitle 34pt
+ ● body text 16pt
+Generally speaking, don’t go smaller than
+ ● subtitle text 24pt
+ ● body text 16pt
+
+As a rule, if your options are to squeeze more text onto a slide or add another
+slide, add the extra slide.
+
+                                                                                  60
+Font styles - also keep it simple.
+ ●   Use no more than two fonts, and use them consistently
+ ●   Use bold, italics, and ALL-CAPS sparingly, also consistently
+
+Google offers a million fun, dramatic, moody fonts. Use these sparingly,
+if at all. Use web safe fonts and learn about typeface readability.
+
+Web safe fonts are not only the simplest, but they are also the most consistent
+– available across all operating systems and devices.
+
+
+                                                                                  61
+Images (and graphics)
+●   Large and distinct.
+●   Color can’t be the only indicator of meaning.
+●   Alt-Text to describe each image.
+●   Avoid screenshots of text, if possible.
+
+
+
+
+                                                    62
+Feature every image.
+Make images LARGE
+ ● One per slide works best, unless side-by-side comparison is critical.
+ ● Too many images can trigger cognitive overload.
+ ● The more images per slide, the smaller and harder to see each becomes.
+ ● Remember to reserve the bottom of each slide for captions.
+ ● Use high-resolution images.
+
+
+
+
+                                                                            63
+Avoid screenshots of text.
+ ●   Screen readers can’t read them
+ ●   Text doesn’t resize cleanly
+ ●   Hard to correct for contrast
+
+If you must, be sure to describe the text in alt-text.
+
+
+
+
+                                                         64
+Reading order
+Use the tab key to move through each slide and
+conﬁrm that elements will be read in the right
+order.
+
+
+                                                 65
+      The title should always come first
+
+                                               …and this column would be read last. If
+                                               they’re out of order, use the “order” option
+In this two-column layout, this column would   under Arrange to make adjustments.
+be read next.
+                                               Important note: In Google slides, “Send to
+                                               back” will cause an element to be read ﬁrst.
+
+
+
+
+                                                                                              66
+

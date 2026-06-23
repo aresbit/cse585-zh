@@ -1,0 +1,1202 @@
+               Inference Basics
+CSE 585 Advanced Scalable Systems for Agentic AI
+
+                          Feb 9, 2026
+                           Shiqi He
+          Adapted from materials originally created by
+                      Jae-Won Chung
+Shiqi He
+●   Bio
+     ○    3rd year PhD student working with Mosharaf
+     ○    https://tctower.github.io/
+●   Background
+     ○    2020 – 2023: Eﬀicient Machine Learning, Federated Learning
+     ○    2023 – now: Agentic AI Systems, Eﬀicient Multimodal Models, Diﬀusion Serving
+●   Three lectures
+     ○    Jan 15 (Thu) - Systems for AI Basics
+     ○    Jan 20 (Tue) - Distributed Training Basics
+     ○    Feb 10 (Tue) - Inference Basics
+
+
+
+
+                                                                                         2
+Agenda
+●   LLM Inference
+     ○   KV Cache
+     ○   Prefill & Decode
+●   Performance Metrics
+     ○   TTFT, TPOT, etc
+     ○   Arithmetic Intensity
+●   Optimizations
+     ○   Orca (OSDI ʼ22)
+     ○   vLLM (SOSP ʼ23)
+●   More System Challenges
+     ○   Evaluating LLM Inference Systems
+●   Please ask questions if you donʼt get something
+
+                                                      3
+Agenda
+●   LLM Inference
+     ○   KV Cache
+     ○   Prefill & Decode
+●   Performance Metrics
+     ○   TTFT, TPOT, etc
+     ○   Arithmetic Intensity
+●   Optimizations
+     ○   Orca (OSDI ʼ22)
+     ○   vLLM (SOSP ʼ23)
+●   More System Challenges
+     ○   Evaluating LLM Inference Systems
+●   Please ask questions if you donʼt get something
+
+                                                      4
+LLM Inference                       had
+
+
+           [0.01, 0.01, …, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+
+
+                    bf16[S, V] where S=8, V = 202,048                 bf16[S, D]
+
+                                                                  Position-wise MLP
+
+                                                                   Causal attention
+                 LLM forward pass
+                                                                  Position-wise MLP
+
+                                                                   Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                      bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                      5
+LLM Inference
+
+                                                                     bf16[S, D]
+
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                 LLM forward pass
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                bf16[S, D] where S = 9, D = 4096
+                                                                     bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+                This is the best steak I’ve ever had
+
+
+                                                                                     6
+LLM Inference                        in
+
+
+           [0.01, …, 0.93, 0.00, 0.02, …, 0.01, 0.03] (bf16[V])
+
+
+                    bf16[S, V] where S=9, V = 202,048                 bf16[S, D]
+
+                                                                  Position-wise MLP
+
+                                                                   Causal attention
+                 LLM forward pass
+                                                                  Position-wise MLP
+
+                                                                   Causal attention
+                bf16[S, D] where S = 9, D = 4096
+                                                                      bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+                This is the best steak I’ve ever had
+
+
+                                                                                      7
+LLM Inference
+
+                                                                      bf16[S, D]
+
+                                                               Position-wise MLP
+
+                                                                Causal attention
+                 LLM forward pass
+                                                               Position-wise MLP
+
+                                                                Causal attention
+                bf16[S, D] where S = 10, D = 4096
+                                                                      bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756, 99]
+
+
+                This is the best steak I’ve ever had in
+
+
+                                                                                   8
+LLM Inference                       my
+
+
+            [0.95, 0.00, 0.00, 0.02, …, 0.01, 0.02] (bf16[V])
+
+
+                   bf16[S, V] where S=10, V = 202,048                 bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 10, D = 4096
+                                                                      bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756, 99]
+
+
+                This is the best steak I’ve ever had in
+
+
+                                                                                    9
+LLM Inference
+
+                                                                   bf16[S, D]
+
+                                                               Position-wise MLP
+
+                                                                Causal attention
+                 LLM forward pass
+                                                               Position-wise MLP
+
+                                                                Causal attention
+                bf16[S, D] where S = 11, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756, 99, 0]
+
+
+                This is the best steak I’ve ever had in my
+
+
+                                                                                   10
+LLM Inference                       life
+
+
+            [0.00, 0.00, 0.01, 0.00, …, 0.99, 0.00] (bf16[V])
+
+
+                   bf16[S, V] where S=11, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 11, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756, 99, 0]
+
+
+                This is the best steak I’ve ever had in my
+
+
+                                                                                    11
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               12
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               13
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               14
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               15
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               16
+LLM Inference                       had
+                                                                   Would the first 8 positions of
+                                                                     each layer’s activation
+            [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+                                                                         change at all?
+                    bf16[S, V] where S=8, V = 202,048               bf16[S, D]
+
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                 LLM forward pass
+                                                                Position-wise MLP
+
+                                                                 Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                    bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                               17
+LLM Inference
+                 The first 8 positions of intermediate
+                     activations are the same.
+
+                                                                     bf16[S, D]
+
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                 LLM forward pass
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                bf16[S, D] where S = 9, D = 4096
+                                                                     bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+                This is the best steak I’ve ever had
+
+
+                                                                                     18
+LLM Inference
+                    Re-computing earlier positions
+                      seems super redundant.
+
+                                                                     bf16[S, D]
+
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                 LLM forward pass
+                                                              Position-wise MLP
+
+                                                                  Causal attention
+                bf16[S, D] where S = 9, D = 4096
+                                                                     bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+                This is the best steak I’ve ever had
+
+
+                                                                                     19
+Reducing Computation for the Second+ Tokens
+                                                                                                      bf16[S, D]
+●   Position-wise MLP
+     ○   As long as you get the bf16[D]                                                        Position-wise MLP
+
+         activations for the 9th position, the                                                     Causal attention
+         MLP can be computed                      LLM forward pass
+                                                                                               Position-wise MLP
+●   Causal attention
+                                                                                                   Causal attention
+     ○   It does depend on earlier tokens
+                                                 bf16[S, D] where S = 9, D = 4096
+                                                                                                      bf16[S, D]
+     ○   You just needs two things for each
+         token position:
+                                                 [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+           ■ Key tensor
+           ■ Value tensor
+                                                 This is the best steak I’ve ever had
+
+
+
+
+                                                                                                                      20
+Preﬁll: The First Token had
+               [0.01, 0.01, 0.00, 0.95, …, 0.01, 0.02] (bf16[V])
+
+
+                     bf16[S, V] where S=8, V = 202,048                 bf16[S, D]         S
+
+                                                                   Position-wise MLP
+
+                                                                    Causal attention
+                  LLM forward pass                                                     KV cache
+                                                                   Position-wise MLP
+
+                                                                    Causal attention
+                bf16[S, D] where S = 8, D = 4096
+                                                                       bf16[S, D]
+
+
+                [99, 1238, 301, 727, 11393, 38, 392, 1381]
+
+
+                This is the best steak I’ve ever
+
+
+                                                                                                  21
+Decode: Second+ tokens
+                     in
+
+
+             [0.01, 0.93, 0.00, 0.02, …, 0.01, 0.03] (bf16[V])
+
+
+                  bf16[S, V] where S = 1, V = 202,048                bf16[S, D]         S
+
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+                LLM forward pass                                                     KV cache
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+              bf16[S, D] where S = 1, D = 4096
+                                                                     bf16[S, D]
+
+
+              [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+              This is the best steak I’ve ever had
+
+
+                                                                                                22
+Decode: Second+ tokens
+                     in
+
+
+             [0.01, 0.93, 0.00, 0.02, …, 0.01, 0.03] (bf16[V])
+
+
+                  bf16[S, V] where S = 1, V = 202,048                bf16[S, D]       S+1
+
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+                LLM forward pass                                                     KV cache
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+              bf16[S, D] where S = 1, D = 4096
+                                                                     bf16[S, D]
+
+
+              [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+              This is the best steak I’ve ever had
+
+
+                                                                                                23
+Decode: Second+ tokens
+                     in
+
+
+             [0.01, 0.93, 0.00, 0.02, …, 0.01, 0.03] (bf16[V])
+
+
+                  bf16[S, V] where S = 1, V = 202,048                bf16[S, D]       S+1
+
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+                LLM forward pass                                                     KV cache
+                                                                 Position-wise MLP
+
+                                                                  Causal attention
+              bf16[S, D] where S = 1, D = 4096
+                                                                     bf16[S, D]
+
+
+              [99, 1238, 301, 727, 11393, 38, 392, 1381, 756]
+
+
+              This is the best steak I’ve ever had
+
+
+                                                                                                24
+Agenda
+●   LLM Inference
+     ○   KV Cache
+     ○   Prefill & Decode
+●   Performance Metrics
+     ○   TTFT, TTLT, TBT, TPOT
+     ○   Arithmetic Intensity
+●   Optimizations
+     ○   Orca (OSDI ʼ22)
+     ○   vLLM (SOSP ʼ23)
+●   More System Challenges
+     ○   Evaluating LLM Inference Systems
+●   Please ask questions if you donʼt get something
+
+                                                      25
+KV Cache
+●   Characteristics
+     ○   Constant size for each token in the context (input or output)
+     ○   So, for each output token generated, KV cache size grows linearly
+●   Size calculation for a single token
+     ○   (# Transformer layers) x (# KV heads) x 2 (K and V) x (head output dimension) x 2 bytes
+
+
+                       Model                                         1 token      4096 tokens
+
+               Llama 3.1 8B           32 x 8 x 2 x 128 x 2 bytes = 128 KiB            0.50 GiB
+
+              Llama 3.1 70B           80 x 8 x 2 x 128 x 2 bytes = 320 KiB            1.25 GiB
+
+             Llama 3.1 405B          126 x 8 x 2 x 128 x 2 bytes = 504 KiB            1.97 GiB
+
+                                                                                                   26
+Optimization Metrics
+●   Prefill latency
+     ○   Time To First Token (TTFT): (T_s + T_p) time
+     ○   TTFT + queuing delay is the user-experienced wait time
+
+
+
+
+                                                                  27
+Optimization Metrics
+●   Prefill latency
+     ○   Time To First Token (TTFT): (T_s + T_p) time
+     ○   TTFT + queuing delay is the user-experienced wait time
+●   Decode latency
+     ○   Time to Last Token (TTLT): (T_s + T_p + T_d) time
+     ○   Time Per Output Token (TPOT): Average decode latency for all output tokens - (T_d / N_d) time
+     ○   Time Between Tokens (TBT): Latencies between each output token - [T_d^1, T_d^2, …, T_d^i] time
+     ○   Long decode latency leads to a laggy chat experience and will annoy users
+     ○   It also doesnʼt have to be infinitely fast if the LLM is user-facing (6 tokens/second reading speed)
+
+
+
+
+                                                                                                                28
+Optimization Metrics
+●   Prefill latency
+     ○   Time To First Token (TTFT): (T_s + T_p) time
+     ○   TTFT + queuing delay is the user-experienced wait time
+●   Decode latency
+     ○   Time to Last Token (TTLT): (T_s + T_p + T_d) time
+     ○   Time Per Output Token (TPOT): Average decode latency for all output tokens - (T_d / N_d) time
+     ○   Time Between Tokens (TBT): Latencies between each output token - [T_d^1, T_d^2, …, T_d^i] time
+     ○   Long decode latency leads to a laggy chat experience and will annoy users
+     ○   It also doesnʼt have to be infinitely fast if the LLM is user-facing (6 tokens/second reading speed)
+●   Throughput
+     ○   Request throughput (reqs/s)
+
+
+
+                                                                                                                29
+A Potential Optimization: Batching
+●   Training had batch size; what about for inference?
+     ○   Running more than one requests together
+●   LLMs are pretty weird
+     ○   Very large in size
+     ○   Prefill and decode
+●   Questions
+     ○   Is batching a no-brainer optimization, or does it only sometimes make sense?
+     ○   How should we reason about batching for LLMs on modern GPUs?
+
+
+
+
+                                                                                        30
+Matrix Multiplication
+●   Itʼs everywhere in Transformers and takes up most of the compute
+     ○   Some in attention, and the MLP is basically two big matmuls
+●   Focus: Position-wise MLP
+     ○   Batch size (B) is the total number of tokens being forwarded through the MLP
+     ○   Say we batched together three requests with input sequence length: 3, 4, and 5
+
+
+
+
+                                             Input     bf16[B, D]
+
+                                           Weight      bf16[D, F]
+
+                                           Output      bf16[B, F]
+
+
+                                                                                          31
+Matrix Multiplication
+●   Itʼs everywhere in Transformers and takes up most of the compute
+     ○   Some in attention, and the MLP is basically two big matmuls
+●   Focus: Position-wise MLP
+     ○   Batch size (B) is the total number of tokens being forwarded through the MLP
+     ○   Say we batched together three requests with input sequence length: 3, 4, and 5
+     ○   Prefill: B = 12 – total number of input tokens
+     ○   Decode: B = 3 – number of tokens generated (== number of requests)
+
+
+                                             Input     bf16[B, D]
+
+                                           Weight      bf16[D, F]
+
+                                           Output      bf16[B, F]
+
+
+                                                                                          32
+Analyzing Matrix Multiplication                                         Input   bf16[B, D]
+
+                                                                      Weight    bf16[D, F]
+●   Computation and memory accesses
+     ○   B = 128, D = 4096, F = 16384                                 Output    bf16[B, F]
+
+
+
+                                            Computation             Memory
+
+                Matmul                             2BDF   2BD + 2DF + 2BF
+                                               9
+                                        = 16 x 10 FLOPs   = 0.13 x 109 Bytes
+
+
+
+
+                                                                                             33
+Analyzing Matrix Multiplication                                           Input   bf16[B, D]
+
+                                                                         Weight   bf16[D, F]
+●   Computation and memory accesses
+     ○   B = 128, D = 4096, F = 16384                                    Output   bf16[B, F]
+
+
+
+                                            Computation               Memory
+
+                Matmul                             2BDF     2BD + 2DF + 2BF
+                                               9
+                                        = 16 x 10 FLOPs     = 0.13 x 109 Bytes
+
+                H100                 1979 TFLOPs/s / 2               3.35 TB/s
+                spec             = 989.5 x 1012 FLOPs/s             12
+                                                          = 3.35 x 10 Bytes/s
+
+
+
+                       Which one is bottlenecking our matmul?
+                   Computation throughput, or memory throughput?                               34
+Arithmetic Intensity
+●   A single number that tells us which one weʼre bottlenecked by
+●   Arithmetic Intensity: Computation per byte of memory access
+     ○   Amount of computation / amount of memory access (FLOPs/bytes)
+
+
+                                         Computation                      Memory
+
+                Matmul                         2BDF             2BD + 2DF + 2BF
+                                             9
+                                    = 16 x 10 FLOPs             = 0.13 x 109 Bytes
+
+                H100              1979 TFLOPs/s / 2                      3.35 TB/s
+                spec          = 989.5 x 1012 FLOPs/s                     12
+                                                              = 3.35 x 10 Bytes/s
+
+
+
+                     Which one is bottlenecking our matmul?
+                 Computation throughput, or memory throughput?                       35
+Arithmetic Intensity
+●   A single number that tells us which one weʼre bottlenecked by
+●   Arithmetic Intensity: Computation per byte of memory access
+     ○     Amount of computation / amount of memory access (FLOPs/bytes)
+
+
+                             Computation                     Memory            Computation per byte
+
+    Matmul                         2BDF            2BD + 2DF + 2BF                    Exactly: 123
+                                 9
+                        = 16 x 10 FLOPs            = 0.13 x 109 Bytes      Approximate with B: 128
+
+    H100              1979 TFLOPs/s / 2                     3.35 TB/s                   Exactly: 295
+    spec          = 989.5 x 1012 FLOPs/s                    12
+                                                 = 3.35 x 10 Bytes/s
+
+
+                                                                                B = 128, D = 4096, F = 16384
+                                       It’s memory bound.
+                                                                                                               36
+The Rooﬂine Plot                                                                  You get a different roofline for each
+                                                                                   ● Hardware
+                                                                                   ● Floating point precision
+                                                                                   ● Dense vs. sparse operation
+                                Our matmul with batch size B = 128                 ● etc.
+  989.5 TFLOPs/s
+  for NVIDIA H100
+
+
+
+  Achievable Computation
+   Throughput (FLOPs/s)
+
+                                                        Compute-bound
+                              Memory-bound
+                                                       (GPU well-utilized)
+
+
+
+
+                                             Arithmetic Intensity (FLOPs/bytes)
+                    295 for NVIDIA H100
+                                                                                                                          37
+What All This Means for Preﬁll and Decode
+●   Position-wise MLP
+     ○   Batch size (B) is the total number of tokens being forwarded through the MLP
+     ○   Say we batched together three requests with input sequence length: 3, 4, and 5
+     ○   Prefill: B = 12 – total number of input tokens
+     ○   Decode: B = 3 – number of tokens generated (== number of requests)
+●   Prefill and Decode
+     ○   Prefill: 295 tokens across input sequences is easy, so youʼre nearly always compute-bound
+          ■ You actually donʼt have to run multiple requests together for prefill to be compute-bound
+
+
+
+
+                                                                                                        38
+What All This Means for Preﬁll and Decode
+●   Position-wise MLP
+     ○   Batch size (B) is the total number of tokens being forwarded through the MLP
+     ○   Say we batched together three requests with input sequence length: 3, 4, and 5
+     ○   Prefill: B = 12 – total number of input tokens
+     ○   Decode: B = 3 – number of tokens generated (== number of requests)
+●   Prefill and Decode
+     ○   Prefill: 295 tokens across input sequences is easy, so youʼre nearly always compute-bound
+          ■ You actually donʼt have to run multiple requests together for prefill to be compute-bound
+     ○   Decode: Running 295 requests together is not easy, so youʼre usually memory-bound
+          ■ We always want to increase the number of requests running together for decode
+
+
+
+
+                                                                                                        39
+What All This Means for Preﬁll and Decode
+●   Position-wise MLP
+     ○   Batch size (B) is the total number of tokens being forwarded through the MLP
+     ○   Say we batched together three requests with input sequence length: 3, 4, and 5
+     ○   Prefill: B = 12 – total number of input tokens
+     ○   Decode: B = 3 – number of tokens generated (== number of requests)
+●   Prefill and Decode
+     ○   Prefill: 295 tokens across input sequences is easy, so youʼre nearly always compute-bound
+          ■ You actually donʼt have to run multiple requests together for prefill to be compute-bound
+     ○   Decode: Running 295 requests together is not easy, so youʼre usually memory-bound
+          ■ We always want to increase the number of requests running together for decode
+●   What about parallelism?
+     ○   DP: Serving with more replicas
+     ○   PP: Pipeline schedule becomes more complex with token-level generation and unpredictable length
+     ○   TP: Communication may become the bottleneck
+                                                                                                           40
+Agenda
+●   LLM Inference
+     ○   KV Cache
+     ○   Prefill & Decode
+●   Performance Metrics
+     ○   TTFT, TPOT, etc
+     ○   Arithmetic Intensity
+●   Optimizations
+     ○   Orca (OSDI ʼ22)
+     ○   vLLM (SOSP ʼ23)
+●   More System Challenges
+     ○   Evaluating LLM Inference Systems
+●   Please ask questions if you donʼt get something
+
+                                                      41
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●     If LLM inference requests
+       ○    had the same number of input tokens, and
+       ○    had the same number of output tokens (i.e., same number of decode iterations),
+       ○    then batching is trivial
+
+
+    Req 1
+                                                                                     Everyone runs the
+    Req 2                                                                              same number of
+                                                                                     iterations together
+    Req 3
+
+
+               bf16[S, D] x N                         bf16[N, S, D]
+
+
+
+                                                                                                           42
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●     If LLM inference requests
+       ○    had the same number of input tokens, and
+       ○    had the same number of output tokens (i.e., same number of decode iterations),
+       ○    then batching is trivial
+
+
+    Req 1
+                                                                                          Everyone runs
+    Req 2                                                  ?                          different numbers of
+                                                                                     iterations… together?
+    Req 3
+
+
+               bf16[S, D] x N                         bf16[N, S, D]
+
+
+
+                                                                                                             43
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●     Position-wise MLP
+       ○    This is position-wise anyway
+       ○    Just flatten all the tokens together into the batch dimension, and run forward
+
+
+
+
+    Req 1
+                                                                                            Everyone runs
+    Req 2                                                   ?                           different numbers of
+                                                                                       iterations… together?
+    Req 3
+
+
+               bf16[S, D] x N                          bf16[N, S, D]
+
+
+
+                                                                                                               44
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●   Attention
+     ○   GPUs are parallel enough
+     ○   Just dispatch the attention operation of each sequence in parallel
+
+
+
+
+                                                                              45
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●   Scheduling benefits
+     ○   Requests may enter and leave the system at iteration boundaries
+     ○   Run one iteration → Back to scheduler, finished ones leave the system
+     ○   New request → Enqueued into scheduler, can start processing when thereʼs an empty slot
+
+
+
+
+                                                                                                  46
+Orca (OSDI ’22): Eﬃcient Batching for LLMs
+●   Crushes baselines
+     ○   NVIDIA A100-40GB GPUs
+     ○   Batch size is in the order of tens
+
+
+
+
+                                              47
+vLLM (SOSP ’23): Memory is Key!
+●   Recall arithmetic intensity of matrix multiplication
+     ○   We wanted a larger batch size for better hardware utilization & throughput
+●   Why canʼt we increase batch size very easily for Decode?
+     ○   Each request needs to have its KV cache in GPU memory – hits VRAM capacity
+
+
+                                            Our matmul with batch size B = 128
+
+
+
+
+              Achievable Computation
+               Throughput (FLOPs/s)
+                                                                 Compute-bound
+                                       Memory-bound
+                                                                (GPU well-utilized)
+
+
+
+
+                                                      Arithmetic Intensity (FLOPs/bytes)   48
+vLLM (SOSP ’23): Memory is Key!
+●   You donʼt know how much KV cache memory to allocate for a request
+     ○   Because you donʼt know how many output tokens itʼll generate
+●   KV cache memory pre-allocation leads to memory wastage
+
+
+
+
+                                                                        49
+vLLM (SOSP ’23): Memory is Key!
+●   You donʼt know how much KV cache memory to allocate for a request
+     ○   Because you donʼt know how many output tokens itʼll generate
+●   KV cache memory pre-allocation leads to memory wastage
+     ○   Max, Pow2 (Half-oracle), and Oracle: Policies for how much memory is pre-allocated
+     ○   In all cases, memory is pre-allocated during the entire lifetime of the request
+
+
+
+
+                                                                                              50
+vLLM (SOSP ’23): Memory is Key!
+●   This sounds familiar
+     ○   There are units of work, and they come and go
+     ○   You donʼt know how much memory these units will consume (they can vary quite a bit)
+     ○   When the unit goes away, you deallocate all memory associated with it
+     ○   Like… processes
+
+
+
+
+                                 Virtual memory and pages
+
+
+
+
+                                                                                               51
+    vLLM (SOSP ’23): Memory is Key!         Physical memory
+
+
+
+
+Linear virtual address space
+
+                                                              Page
+
+
+
+
+                               Page table
+
+
+                                                                     52
+vLLM (SOSP ’23): Memory is Key!
+●   Crushes baselines
+     ○   NVIDIA A100-40GB and A100-80GB GPUs
+     ○   For each system, uses the largest batch size that fits in memory
+
+
+
+
+                                                                            53
+Agenda
+●   LLM Inference
+     ○   KV Cache
+     ○   Prefill & Decode
+●   Performance Metrics
+     ○   TTFT, TPOT, etc
+     ○   Arithmetic Intensity
+●   Optimizations
+     ○   Orca (OSDI ʼ22)
+     ○   vLLM (SOSP ʼ23)
+●   More System Challenges
+     ○   Evaluating LLM Inference Systems
+●   Please ask questions if you donʼt get something
+
+                                                      54
+Evaluating LLM Inference Systems
+●   Prefill latency
+     ○   Time To First Token (TTFT): (T_s + T_p) time
+     ○   TTFT + queuing delay is the user-experienced wait time
+●   Decode latency
+     ○   Time to Last Token (TTLT): (T_s + T_p + T_d) time
+     ○   Time Per Output Token (TPOT): Average decode latency for all output tokens - (T_d / N_d) time
+     ○   Time Between Tokens (TBT): Latencies between each output token - [T_d^1, T_d^2, …, T_d^i] time
+     ○   Long decode latency leads to a laggy chat experience and will annoy users
+     ○   It also doesnʼt have to be infinitely fast if the LLM is user-facing
+●   Throughput
+     ○   Request throughput (reqs/s)
+
+
+
+                                                                                                          55
+Evaluating LLM Inference Systems
+●   Implementation Fairness
+     ○   DistServe vs NanoFlow
+     ○   Are baselines implemented comparably?
+     ○   If not, are microbenchmarks or ablations used to isolate algorithmic gains from system
+         implementation diﬀerences?
+
+
+
+
+                                                                                                  56
+Evaluating LLM Inference Systems
+●   Parameter Tuning
+     ○   DistServe vs Sarathi-Serve
+     ○   Are all performance-critical configuration parameters documented for both the proposed system
+         and baselines?
+     ○   Were baseline parameters tuned appropriately for the evaluation setup?
+
+
+
+
+                                                                                                         57
+Evaluating LLM Inference Systems
+●   Model Selection
+     ○   vLLM vs Sarathi-Serve
+     ○   Do the evaluated models reflect current state-of-the-art?
+     ○   Are key techniques evaluated across diﬀerent model architectures where their impact might
+         significantly vary?
+
+
+
+
+                                                                                                     58
+Evaluating LLM Inference Systems
+●   Workload Diversity
+     ○   vLLM vs Sarathi-Serve
+     ○   Is the system evaluated beyond a single dataset or synthetic traces?
+     ○   Are diverse applications (chat, code, summarization) with their characteristic distributions of
+         prompt/output lengths and interaction models evaluated?
+
+
+
+
+                                                                                                           59
+Evaluating LLM Inference Systems
+●   Practical Latency
+     ○   DistServe vs LoongServe
+     ○   Are reported improvements achieved within latency bounds (e.g., TTFT, TBT SLOs) suitable for the
+         target application(s)?
+     ○   Is the connection between reported metrics and absolute user-experienced latency clear?
+
+
+
+
+                                                                                                            60
+Evaluating LLM Inference Systems
+●   Metric Selection
+     ○   dLoRA vs DistServe
+     ○   Are the chosen metrics broadly used and understood?
+     ○   For a novel metric, is its relationship to user-perceived performance explained and justified?
+
+
+
+
+                                                                                                          61
+Evaluating LLM Inference Systems
+●   Performance Distribution
+     ○   vLLM vs Sarathi-Serve
+     ○   Does the evaluation present the full latency distribution (e.g., CDFs) or at least key percentiles (P50,
+         P90, P99), rather than just a single summary statistic like average or median?
+     ○   Does the analysis illuminate performance trade-oﬀs across diﬀerent points in the distribution?
+
+
+
+
+                                                                                                                    62
+Evaluating LLM Inference Systems
+●   No Obscuring Normalization
+     ○   dLoRA vs DistServe
+     ○   When using normalized metrics (Normalized Latency, TPOT), are raw performance characteristics
+         also examined?
+     ○   Are critical temporal aspects like scheduling delays (Ts) and token generation stalls (TBT variance)
+         analyzed independently?
+     ○   Does the evaluation consider how normalization might obscure user-facing performance issues
+         evident in raw measurements?
+
+
+
+
+                                                                                                                63
+Evaluating LLM Inference Systems
+●   Case Study - Speculative Decoding Systems
+     ○   A smaller ”draft” model predicts multiple future tokens
+     ○   Larger primary model verifies the predicted tokens in a single forward pass
+
+
+
+
+                                                                                       64
+Evaluating LLM Inference Systems
+●   Case Study - Speculative Decoding Systems
+     ○   Successful verifications generate multiple tokens almost instantly
+     ○   Failed verification failures lead to delays as only a single token is produced
+          ■ Incurring costs for both draft generation and verification
+     ○   TBT becomes misleading
+
+
+
+
+                                                                                          65
+Evaluating LLM Inference Systems
+●   Case Study - Speculative Decoding Systems
+     ○   Successful verifications generate multiple tokens almost instantly
+     ○   Failed verification failures lead to delays as only a single token is produced
+          ■ Incurring costs for both draft generation and verification
+     ○   TBT becomes misleading
+     ○   TPOT shows conflicting trends
+
+
+
+
+                                                                                          66
+Evaluating LLM Inference Systems
+●   Case Study - Speculative Decoding Systems
+     ○   Successful verifications generate multiple tokens almost instantly
+     ○   Failed verification failures lead to delays as only a single token is produced
+          ■ Incurring costs for both draft generation and verification
+     ○   TBT becomes misleading
+     ○   TPOT shows conflicting trends
+     ○   TTFT is negatively impacted
+
+
+
+
+                                                                                          67
+In the Coming Weeks
+●   You will learn about
+     ○   Diﬀerent workloads
+     ○   Parallelism
+     ○   Disaggregation
+     ○   Resource management
+     ○   Optimization metric design
+     ○   Various sources of heterogeneity
+     ○   … and more!
+●   Thank you!
+
+
+
+
+                                            68
+(Unoﬃcial) Textbooks
+●   How to Scale Your Model (Google DeepMind)
+     ○   Theoretical analysis of computations that are important to LLMs
+     ○   Arithmetic intensity, compute- and memory-bound, roofline, back-of-the-envelope estimations
+●   The Ultra-Scale Playbook (Hugging Face)
+     ○   Training LLMs on GPU Clusters
+     ○   Various types of training parallelisms, implications on compute, memory, and communication
+●   Use as references
+     ○   Each thing will take at least a week of full-time reading (itʼs worth it, though)
+     ○   Itʼs a fast-evolving field; the only way to be relevant is to continuously read
+
+
+
+
+                                                                                                       69
+

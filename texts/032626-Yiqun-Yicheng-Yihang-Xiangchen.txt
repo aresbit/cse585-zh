@@ -1,0 +1,217 @@
+48 Requests                          module
+
+
+
+ No knowledge: use small batch size.
+ Large batch size leads to higher latency if
+ requests come from different query.
+48 Requests                        module
+
+
+
+ With knowledge: use large batch size.
+ Handle only part of the query is meaningless.
+ Process as fast as possible.
+
+ Request Correlation
+No knowledge: use small batch size.
+Treat each request independently.
+With knowledge: use apative batch size.
+Handle each layer with larger batch size.
+Lower end to end latency.                   Request Dependency
+Baseline
+
+
+
+Parallel
+
+
+
+
+Pipeline
+Large & sequential modules
+Indexing
+
+
+
+Embedding
+->
+ Data
+Ingestion
+1st
+      2nd
+1st
+      2nd
+1st
+      2nd
+Non-LLM primitives
+LLM primitives
+Branching & Sync
+Which engines do you have?
+What are the latency of them under
+diff. workloads?
+What does the template look like?
+How do you want to optimize?
+Given input,
+build the graph,
+optimize it
+Which primitives are
+ready?
+How to run ready
+primitives efficiently?
+“Batchable”
+“Splittable”
+But processing B doesn’t help
+Query 1 at all. We need to wait for
+C and D to finally process E. So B
+can (and should) be delayed
+without affecting Query 1.
+Processing G before H does not help
+Query 2. The longest path is
+H->I->J->K, not G->J->K. So H should
+go before G to actually help Query 2.
+B is delayed. H goes before G.
+Without hurting Query 1 (left), Query 2
+(right) is faster.
+                         Note: the LLM engine only takes LLM
+                         primitives (green), not “other primitives”
+                         (red)
+Depth:   2   3   4   4
+Depth:   2   3   4   4
+PO: Per-Invocation oriented, prioritize latency                TO: Throughput oriented, prioritize throughput
+
+     -   LlamaDist
+           - defines a chain of task modules to construct an application pipeline. Each task module
+              invokes requests to different distributed backend engines. Utilizing the same engines
+              as Ayo but differing in the granularity of orchestration
+     -   LlamaDistPC (parallel & cache-reuse)
+           - predefined pipeline and manually parallelizes independent modules for concurrent
+              execution. It also incorporates prefix caching for LLM to avoid recomputation for partial
+              instructions in the prompt
+     -   AutoGen
+           - various agents for an application, with each agent managing several system modules
+              (e.g., a retrieval agent handling indexing, query embedding, and searching) and
+              communicating with each other following a pre-defined graph.
+                                                                      Insight: optimizing for per-invocation latency can
+                                                                      backfire under load when the true objective is
+                                                                      end-to-end query completion time.
+
+
+
+
+This workflow uses a proxy/judge LLM to decide whether search is
+needed, then optionally calls a search engine, and finally uses the
+core LLM to synthesize the answer.
+
+Ayo beats the baselines by up to 1.79×.
+                                                                     Insight: once an app has multiple
+                                                                     dependent subrequests hitting different
+                                                                     engines, graph-aware scheduling starts to
+                                                                     matter a lot.
+
+
+
+
+This workflow takes user documents or webpages, chunks and
+embeds them, stores them in a vector DB, retrieves the top chunks,
+and then uses the LLM to answer.
+
+Ayo outperforms the baselines by up to 1.62× at low request rates
+and 1.67× at high request rates.
+                                                                   Insight: the more complex and multi-stage the
+                                                                   workflow, the more valuable primitive-level
+                                                                   end-to-end optimization becomes.
+
+
+
+
+It extends naive RAG with query expansion, more retrieval,
+reranking, and then refine-mode synthesis.
+
+Ayo gets its biggest gains: up to 2.09× at low request rates and
+2.03× at high request rates.
+                                                                                                    Insight: If one stage dominates and has little
+                                                                                                    exploitable structure, then end-to-end graph
+                                                                                                    optimization helps less.
+
+
+
+
+This workflow adds a contextualization step before indexing: a lightweight LLM summarizes each chunk
+using neighboring chunks, prepends that context, then retrieval and reranking proceed before the final
+LLM answer.
+
+Ayo still wins by less: about 1.06× to 1.59× over baselines. The reason is that contextualization
+dominates the total time because there are so many chunks to process.
+Ayo’s benefit scales with how much cross-stage structure the workflow exposes.
+The more a pipeline mixes LLM calls, retrieval, embedding, reranking, and dependent
+subrequests, the more end-to-end primitive-level optimization pays off.
+Figure 9 studies two applications running      This is closer to production reality. In a real serving cluster, you
+together on the same infrastructure: a naive   rarely run only one app in isolation.
+RAG app and an advanced RAG app.
+
+Ayo still improves latency by about 1.2× to
+1.55× over the stronger baseline in this
+shared setting.
+Figure 10: graph optimization ablation
+
+The paper disables parallelization or pipelining passes and shows both are useful. In advanced RAG, enabling both reduces
+latency for single-query runs and under load.
+
+Figure 11: runtime scheduling ablation
+
+Topology-aware batching improves average single-query execution by about 1.15× according to the text.
+Critical-path latency breakdown
+
+This figure analyzes where time is going in Teola’s critical path. The text says:
+
+  ●    graph optimization overhead is only about 1.3%–3%
+
+  ●    communication overhead is about 3.1%–6.2%
+
+  ●    decomposed prefilling is only 3.11%–12.12% slower than a monolithic prefill in
+       microbenchmarks, and the extra parallelism more than compensates at the workflow
+       level.
+
+This is important because one might worry that “splitting the graph” adds too much
+orchestration overhead. The paper argues that the overhead exists but is small relative to
+the end-to-end gains
+Ayo is best suited for structured workflows with known templates.
+
+  -   It is less naturally suited to highly dynamic autonomous agents where the
+      graph is not known ahead of time, especially self-reflective or open-ended
+      planning loops.
+  -   It also requires tighter coupling with backend engines than black-box
+      orchestration frameworks do.
+  -   The paper also points to future work around exploiting critical-path information
+      for resource allocation and priority scheduling.
+System          Research Gap                                          Intuition behind Solution                               Limitations
+
+
+
+Pie (ASPLOS     The Orchestration Tax: Existing engines treat         Logic-to-Data: Bring the application logic into the     Developer Friction: Requires developers
+'24)            LLMs as black boxes, causing massive data             serving system. By making the engine                    to rewrite their apps using Pie’s specific
+                movement and latency when complex logic               "programmable," you can manage KV-caches and            API; potential security risks of running user
+                (loops/if-else) sits outside the engine.              scheduling much more precisely.                         code in the engine.
+
+
+
+Parrot (OSDI    Redundant Computation: Chained LLM calls (like        Semantic Variables: Treat inputs/outputs as variables   Predictability Dependent: If an
+'24)            RAG or agents) often repeat the same context, but     rather than raw strings. This "Call-by-Semantic"        application's flow is highly random or
+                current systems don't realize these requests are      approach allows for aggressive KV-cache sharing         non-repetitive, the benefits of semantic
+                semantically linked.                                  across different requests.                              speculation and variable reuse diminish.
+
+
+
+Ayo (2024/25)   Local vs. Global Optima: Developers tune              App-as-a-Graph: View the LLM app as a computation       Optimization Complexity: The search
+                prompts, pick models, and set retrieval parameters    graph. Use a compiler-like optimizer to automatically   space for a global optimum is huge; the
+                in isolation, missing the "big picture"               find the best "hyperparameters" (e.g., prompt length    system relies heavily on the accuracy of its
+                performance/cost trade-offs.                          vs. model size) globally.                               internal "cost models" to make decisions.
+
+
+
+AVA (Agentic    VLM Cost/Latency: Using Vision-Language               Agentic Filtering: Use a "manager" agent to             Latency Jitter: Because the agent decides
+Video           Models (VLMs) for video is prohibitively slow and     dynamically decide when to use a cheap, fast model      when to "think harder," processing time per
+Analytics)      expensive; traditional CV (object detection) is too   (like YOLO) and when to trigger an expensive VLM        frame can vary wildly, making real-time
+                "dumb" for complex queries.                           only for "hard" frames.                                 guarantees difficult.
+

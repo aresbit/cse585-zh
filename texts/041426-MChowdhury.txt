@@ -1,0 +1,191 @@
+           CSE 585 Recap
+
+             Mosharaf Chowdhury
+
+
+
+
+04/14/26          CSE 585 – W26   1
+Agenda
+
+
+
+• Review
+• Status
+• Debate
+
+
+
+
+04/14/26   CSE 585 – W26   2
+           Semester in Review
+
+
+
+04/14/26          CSE 585 – W26   3
+Resource-Centric View
+
+• Datacenter as a Computer
+      • Scale-out architecture but has all the same components as a single
+        machine
+      • High parallelism, diverse workloads, heterogeneous resources, failures,
+        and communication-driven performance
+
+
+• GPU as a Computer
+      • Scale-up architecture but has all the same components as a single
+        machine
+      • High parallelism, diverse workloads, heterogeneous resources, failures,
+        and communication-driven performance (at least for LLMs)
+
+04/14/26                              CSE 585 – W26                               4
+Common “Systems” Techniques
+
+Technique                           Performance/Efficiency   Availability/Resilience
+Replication & Erasure coding                         X                 X
+Sharding/partitioning                                X                 X
+Scheduling & Load balancing                          X
+Health & Integrity checks                                              X
+Compression & Quantization                           X
+Centralized controller                               X
+Canaries                                                               X
+Speculation & Redundant execution                    X
+
+
+04/14/26                             CSE 585 – W26                                     5
+Workload-Centric View
+
+• Basics
+• Pre-Training
+• Post-Training
+• Inference
+• Agentic Systems
+• Hardware/Infrastructure
+• Power and Energy
+
+04/14/26                    CSE 585 – W26   6
+Basics
+Transformers
+      • Quadratic self-attention forms the backbone of modern LLMs
+      • Compute-bound in training, but memory (bandwidth)-bound during inference
+
+Training
+      • Different kinds of parallelism: data, tensor, and pipeline parallelism
+      • How to schedule them in an optimized fashion (1F1B)
+
+LLM Inference
+      • Prefill vs. Decode
+      • Continuous batching
+      • KVCache and its memory management
+04/14/26                                  CSE 585 – W26                            7
+Pre-Training (6 Papers)
+
+
+• How to manage memory?
+• How to manage large sequences?
+• How to automatically find better plans for execution?
+• How to optimize MoE training?
+• How to deal with from correctness issues and failures?
+
+
+
+04/14/26                      CSE 585 – W26                8
+Post-Training (2 Papers)
+
+
+
+• How to optimize an asynchronous RLHF framework?
+• How to effectively leverage reinforcement learning to enable
+  reasoning?
+
+
+
+
+04/14/26                      CSE 585 – W26                      9
+Inference (10 Papers)
+
+• How to optimize throughput and latency of LLM serving?
+• How to balance compute and communication in inference end-
+  to-end?
+• How to serve long-context inputs?
+• How to server multimodal inputs?
+• How to serve MoE models better?
+• How to serve diffusion-based models?
+
+04/14/26                    CSE 585 – W26                      10
+Agentic Systems (6 Papers)
+
+
+• How to optimize agentic applications?
+• How to optimize serving for agentic applications?
+• How to handle multimodal agents?
+• How to optimize external data sources for inference (RAG)?
+
+
+
+04/14/26                      CSE 585 – W26                    11
+Hardware + Power/Energy (6 Papers)
+
+
+• How to design and optimize for specialized hardware?
+• How to optimize the cost when building/managing a datacenter?
+• How to reduce the energy and power consumption of training and
+  inference?
+• What’s the impact of power fluctuations and how to reduce them?
+
+
+
+04/14/26                     CSE 585 – W26                      12
+Ethics
+
+• We must carefully consider MANY aspects when evaluating AI and
+  AI agents
+      • Societal
+      • Environmental
+      • Financial
+      • Etc.
+
+
+• There is no right answer, but less wrong ones
+
+
+04/14/26                       CSE 585 – W26                   13
+Papers We Dislike
+
+
+
+
+04/14/26            CSE 585 – W26   14
+           Status
+
+
+
+04/14/26    CSE 585 – W26   15
+Grades
+
+
+
+
+04/14/26   CSE 585 – W26   16
+Remaining Steps
+
+• Poster presentation on Apr 21 (Tuesday) 10-12 at Tishman
+      • Email us final project titles by Noon on Apr 20 (Monday)
+      • See https://edstem.org/us/courses/90160/discussion/7930957
+• Research paper
+      • Write an 8-pager using NeurIPS template and page constraints
+      • As if you’d submit it to a workshop with ~3 more months of work or to a
+        conference after ~6 more months of work
+      • Read How to Write a Great Research Paper by Simon Peyton Jones
+      • Due on or before 1:00PM EST on Apr 28
+
+04/14/26                              CSE 585 – W26                               17
+                Thank You!
+           Please complete the course evaluation
+
+
+
+
+04/14/26                 CSE 585 – W26             18
+04/14/26   CSE 585 – W26   19
+

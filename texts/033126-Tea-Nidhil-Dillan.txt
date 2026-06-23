@@ -1,0 +1,688 @@
+Agentic AI Systems:
+METIS and HedraRAG
+March 31, 2026
+
+Nidhil Nayudu, Dillan Morell, Téa Hajratwala
+                                               1
+METIS: Fast Quality-Aware
+RAG Systems with
+Configuration Adaptation
+Siddhant Ray, Rui Pan, Zhuohan Gu et al.
+SOSP 2025
+Background
+
+
+
+
+             3
+     What is RAG?
+
+RAG = Retrieval Augmented Generation:
+Augmenting prompts with external
+knowledge to generate high quality
+responses.
+
+
+Use Case: Q & A Workflows that require
+data unavailable to the LLM
+
+
+                                         4
+     RAG Workflow
+
+●   Setup: store document chunks as
+    embeddings in a vector database
+●   Retrieve: Find the chunks most
+    similar to our prompt embedding by
+    measuring vector similarity
+●   Synthesize: Combine the chunks to
+    form a new query that gets sent to the
+    LLM
+
+                                             5
+        Synthesis Methods
+
+(a)   Stuff: Submit all chunks in one
+      query
+(b)   Map Rerank: Submit separate
+      queries for each chunk and choose
+      answer with the highest confidence
+(c)   Map Reduce: Summarize each
+      chunk individually and submit all
+      summaries in one query
+                                           6
+Goal of RAG Systems
+
+●   Prior work chooses one goal:
+     ○   Minimize delay via query scheduling (i.e. Parrot OSDI‘24)
+     ○   Maximize quality via tuning (i.e. AdaptiveRAG ACL’24)
+●   Difficult to do both since higher quality responses often require
+    more computation leading to longer delays
+●   METIS optimizes the tradeoff between the quality and latency
+
+
+                                                                        7
+RAG Configuration Knobs
+
+
+
+
+                                                                                                        8
+                          Adapted from slides by A. Krishnan, E. Zimmerman, N. Unnikrishnan, and P. Mallela
+RAG Configuration Knobs
+
+
+
+
+                                                                                                        9
+                          Adapted from slides by A. Krishnan, E. Zimmerman, N. Unnikrishnan, and P. Mallela
+RAG Configuration Knobs
+
+
+
+
+                                                                                                      10
+                          Adapted from slides by A. Krishnan, E. Zimmerman, N. Unnikrishnan, and P. Mallela
+Problem
+
+
+
+
+          11
+       RAG Quality-Latency Tradeoffs Vary per Query
+
+        ●    Simple queries don’t benefit from
+             complex synthesis methods, whereas
+             complex queries do
+
+
+
+
+Q1: In what county was William W. Blair born
+Q2: Are Alison Skipper, Diane Gilliam Fisher, and Rachel McAdams from the same country?
+Q3: When and why did the Voyager 1, the spacecraft that detected storms on Neptune, leave our solar system?
+                                                                                                              12
+       RAG Quality-Latency Tradeoffs Vary per Query
+
+        ●    Simple queries need fewer chunks
+        ●    Complex queries need more chunks
+
+
+
+
+Q1: In what county was William W. Blair born
+Q2: Are Alison Skipper, Diane Gilliam Fisher, and Rachel McAdams from the same country?
+Q3: When and why did the Voyager 1, the spacecraft that detected storms on Neptune, leave our solar system?
+                                                                                                              13
+       RAG Quality-Latency Tradeoffs Vary per Query
+
+        ●    Simple queries only need a short
+             summary
+        ●    Complex queries benefit from a longer,
+             more in-depth summary
+
+
+Q1: In what county was William W. Blair born
+Q2: Are Alison Skipper, Diane Gilliam Fisher, and Rachel McAdams from the same country?
+Q3: When and why did the Voyager 1, the spacecraft that detected storms on Neptune, leave our solar system?
+                                                                                                              14
+Static Configurations have an Upper Bound
+
+
+
+
+                                            15
+Combinatorial Challenge
+
+ ●   Tuning configurations across multiple knobs creates an
+     exponentially large search space
+ ●   Profiling all configurations is expensive and slow
+
+
+     30          x         50            x           3             =       4500
+(chunk values)       (summary lengths)       (synthesis methods)       (configurations)
+
+
+
+                                                                                          16
+Solution
+
+
+
+
+           17
+METIS Solution
+
+●   Phase 1: Prune the
+    configuration space
+    (focus on high accuracy)
+●   Phase 2: Joint
+    optimization (focus on
+    response delay and
+    GPU memory)
+
+
+                               18
+Step 1: Query Profiler
+
+●   METIS sends the incoming query to a lightweight LLM
+●   Analyzes the query alongside the database metadata (chunk size,
+    topic summaries)
+●   Outputs four dimensions
+    a.   Query Complexity: High/Low
+    b.   Joint Reasoning: Yes/No
+    c.   Pieces of Information: 1-10 facts required
+    d.   Summary Length: 30-200 words
+                                                                      19
+Step 2: Rule-Based Mapping
+
+
+
+
+                             20
+Step 2: Rule-Based Mapping
+     Synthesis Method        Number of Chunks
+                             ●   Profiler identifies n pieces
+                                 of information
+                             ●   The pruned range is
+                                 restricted to n to 3n chunks
+
+
+                             Summary Length
+                             ●   Pruned range is restricted
+                                 to min and max output by
+                                 the profiler
+                                                                21
+Step 3: Resource-Aware Scheduling
+
+●   METIS calculates the GPU
+    cost of every pruned
+    configuration
+●   Selects the highest quality
+    configuration that fits into the
+    current GPU batch
+
+
+
+
+                                       22
+System Safeguards and Fallbacks
+
+●   Confidence Thresholds (Step 1: Query Profiler)
+    ○   LLM’s confidence score drops below 90%
+    ○   Ignore the profiler and use configurations from the last 10 successful
+        queries
+●   Graceful Fallback (Step 3: Scheduling)
+    ○   Server is overloaded and none of the pruned options fit
+    ○   Fall back to cheap configuration to guarantee low latency
+
+                                                                                 23
+Results
+
+
+
+
+          24
+Results vs. Baseline
+
+
+
+
+                       25
+Results vs. Baseline
+
+●   1.64−2.54x Lower delay
+●   1.8 − 4.5x Higher throughput
+●   2.38 − 6.8x Lower cost
+
+
+●   Similar/Higher quality
+    ○   Adapts the RAG config per
+        query
+                                    26
+Further Results
+
+●   Adding the feedback to the profiler
+    increases quality
+     ○   F1-score improves by 4 − 6%
+
+
+
+
+                                          27
+Further Results
+
+●   Tuning RAG-configuration knobs
+    shows 5, 4, 3% higher F1-Score
+    compared to vLLM
+●   By adding the scheduling, 2.8x
+    lower delay reduction in delay
+
+
+
+
+                                     28
+Conclusion
+
+
+
+
+             29
+Strengths
+
+●   By adapting knobs like chunk count and synthesis method
+    per-query, it avoids the inefficiencies of static configurations
+●   Uses a lightweight LLM profiler to estimate query complexity,
+    reducing a massive combinatorial configuration space
+●   Jointly considers configuration and GPU availability ensuring that
+    memory-heavy choices do not bottleneck the scheduler queue
+
+
+
+                                                                         30
+Weaknesses
+
+●   The LLM-based query profiler introduces an initial latency penalty
+    (roughly 10% of execution time)
+●   Struggles with vague prompts where the LLM profiler cannot
+    estimate required reasoning depth or chunk count
+●   Relies on a rigid, rule-based mapping to translate LLM profile
+    estimations into configurations
+    ○   Not suitable for non-Q&A tasks
+
+                                                                         31
+Conclusion
+
+●   Idea: The first system to focus on optimizing tradeoffs between
+    response delay and generation quality in RAG
+    ○   Jointly schedules RAG queries and adapts key configurations
+        on a per-query basis
+●   Result: It outperforms the state-of-the-art, reducing generation
+    latency without compromising response quality
+
+
+
+                                                                       32
+    Future Work
+
+●    Extending the dynamic tuning beyond chunk count and synthesis methods
+     ○   Selection of the optimal embedding model, retrieval index, or even the
+         underlying serving LLM itself
+●    Leveraging multi-turn chat history from the same user
+     ○   Helps profile and answer highly under-specified queries
+●    Further exploring how different embedding models impact the profiler's
+     performance and query clustering
+●    Adapt their scheduler for complex, multi-step agentic RAG
+                                                                                  33
+HedraRAG: Co-Optimizing
+Generation and Retrieval for
+Heterogeneous RAG
+Workflows
+Zhengding Hu, Vibha Murthy, Zaifeng Pan et al.
+SOSP 2025
+                                                 34
+Background
+
+
+
+
+             35
+Heterogenous RAG Workflows
+
+
+
+
+                             36
+       Heterogenous RAG Workflows
+                                    As prompts increase
+                                    in complexity, so do
+then                                RAG workflows!
+
+
+
+
+now
+
+
+
+
+now
+
+                                                       37
+Motivation
+
+
+
+
+             38
+Problems with Existing Work
+
+1.   Generation and retrieval are solved separately, causing
+     pipeline bubbles
+2.   Accumulated latency in multi-round workflows
+3.   With large vector databases, retrieval can be slow and
+     cause a bottleneck
+4.   How to abstract the heterogenous RAG workflows?
+
+
+               HedraRAG addresses all of these! (see next)
+                                                               39
+Problem #1: Generation and retrieval are solved
+separately, causing pipeline bubbles
+Idea #1: Parallelize independent generation and
+retrieval stages
+Generation typically
+uses different
+hardware than
+retrieval (GPU vs
+CPU).
+
+                               Bad: CPU and
+                               GPU underutilized!   40
+Problem #1: Generation and retrieval are solved
+separately, causing pipeline bubbles
+Idea #1: Parallelize independent generation and
+retrieval stages
+vLLM + FAISS improve
+throughput, but
+resources somewhat
+underutilized
+
+
+ Fixed retrieval batches
+ means 2, 3 delayed                               41
+Problem #1: Generation and retrieval are solved
+separately, causing pipeline bubbles
+Idea #1: Parallelize independent generation and
+retrieval stages
+Introduce fine grained
+sub stage partitioning
+for both generation
+and retrieval
+
+
+       Much better!
+                                                  42
+Problem #2: Accumulated latency in multi-round workflows
+
+Idea #2: Utilize Semantic Similarity
+Heterogenous RAG workflows often have many rounds of
+generation + retrieval, often with similar context.
+
+Inter-Retrieval Similarity: Adjacent retrievals will likely
+get similar documents (so let’s cache them).
+
+
+Intra-Generation Similarity: Partial generations are
+mostly accurate, and can be used to start next retrieval.     43
+Problem #2: Accumulated latency in multi-round workflows
+
+Idea #2: Utilize Semantic Similarity
+Heterogenous RAG workflows often have many rounds of
+generation +Takeaway:
+             retrieval, oftenUse
+                             with similar context.
+                                   this knowledge  to
+            optimize
+Inter-Retrieval          intra-request
+                 Similarity:               generation
+                             Adjacent retrievals by the
+same user will
+            andlikely get similar documents (so let’s cache
+                  retrieval!
+them).
+
+Intra-Generation Similarity: Partial generations are
+mostly accurate, and can be used to start next retrieval.     44
+Problem #3: With large vector databases, retrieval can be
+slow and cause a bottleneck
+Idea #3: Utilize Inter-Request
+Retrieval Skewness
+Observation: In real workloads, vector
+retrieval is not uniform— it is concentrated in
+‘hotspot clusters’.
+
+Problem: Hotspot clusters are not static!
+
+Solution: Need to asynchronously cache +          The top 20% of hotspot clusters account
+update which clusters are hot.                    for over 69% of total computation      45
+Problem #3: With large vector databases, retrieval can be
+slow and cause a bottleneck
+Idea #3: Utilize Inter-Request
+Retrieval Skewness
+Another Problem: using the CPU to retrieve
+indexes is slow due to PCIe bandwidth.
+
+
+Final Solution: Use the GPU to store hot
+clusters, which are asynchronously updated
+based on runtime.                            The top 20% of hotspot clusters account
+                                             for over 69% of total computation      46
+Problem #3: How to abstract heterogenous RAG
+workflows?
+Idea #4: Use a graph based approach to customize and
+optimize easily.
+
+
+
+Solution: RAGraph! (see design section)
+
+
+
+                                                       47
+Design
+
+
+
+
+         48
+Contribution #1: RAGraph
+A graph-based abstraction for RAG
+workflows.
+
+Components:
+ ● Generation Nodes
+ ● Retrieval Nodes
+ ● Edges
+
+
+
+                                    49
+Contribution #1: RAGraph
+A graph-based abstraction for RAG
+workflows.
+
+Operations:
+ ● Node Splitting
+ ● Reordering
+ ● Dependency Rewiring
+
+Essentially allows the original workflow to be
+optimized as needed.
+                                                 50
+Contribution #2: Fine Grained Sub-Stage Pipelining
+
+
+
+
+Question: How to keep the right number of generation steps and retrieval
+clusters?
+
+Answer: Use a time budget!
+
+●   Set a max time budget mb. Before a sub stage executes, clusters
+    from incoming retrieval requests are added until the budget is
+    exceeded.
+  Contribution #3: Similarity-Aware Search Optimization
+
+Speculative Generation
+
+
+
+
+                                                 If partial search != full
+                                                 search results, must
+                                                 regenerate using full
+                                                 search
+
+
+    Use partial search
+    results to start
+    generation                                                           52
+  Contribution #3: Similarity-Aware Search Optimization
+
+Speculative Retrieval
+
+
+
+
+   Use partial generation
+   results to start
+   retrieval
+
+
+
+                                                          53
+                                                         LLM & Index cluster memory
+Contribution #4: Partial GPU Indexing                    coordination
+
+
+ 1.   Leverage index skew by caching hot
+      clusters
+      a.   GPU side to avoid PCIe bottleneck
+ 2.   If exists in GPU, use it. Otherwise use
+      CPU
+ 3.   Monitors which clusters are hot in real
+      time
+ 4.   Asynchronously update this cache every
+      50 sub stages GPU/CPU collaborated vector search
+Evaluation
+
+
+
+
+             55
+Evaluation: Online
+
+HedraRAG works best
+for more complex
+workflows
+
+Reduced request
+latency from 2.2x to
+18.2x at identical
+request rates
+Evaluation: Offline
+
+ Speedup of 3.5x and 1.3x over
+ LangChain and FlashRAG
+Evaluation: Reordering and
+Speculation
+
+
+
+
+HedraRAG is consistently the
+fastest, but not always the most
+accurate at speculation.
+Results
+
+
+
+
+          59
+Results
+Dynamic partitioning and pipelining
+ ●   Improves search latency with fine-grained and dynamic batching
+      ○   Minimizes the time for new requests to wait behind long search calls
+Reordering and Speculation
+ ●   Latency speedup through integration of similarity-aware reordering and a
+     runtime-adaptive speculative execution mechanism
+      ○   Considers RAG workflow heterogeneity and request workload dynamics
+Partial GPU Indexing
+ ●   Captures skewed index access patterns across concurrent requests by caching
+     frequently accessed clusters
+Conclusion
+
+
+
+
+             61
+Strengths
+
+●   Effectively minimizes end-to-end wait times by dynamically
+    overlapping database retrieval and LLM generation through
+    pipelining and speculation
+●   Partial GPU indexing brilliantly capitalizes on hybrid CPU-GPU
+    setups, maximizing throughput without bottlenecking limited VRAM
+●   Dynamically adjusts to varying request lengths and complex RAG
+    workflows
+
+
+                                                                       62
+Weaknesses
+
+●   Having a GPU index cache means less space for KV Cache when
+    resources are limited, offline profiling not enough
+●   Although consistently faster speculation, not all of it is accurate
+●   Managing asynchronous cache updates, speculative execution
+    rollbacks, and dynamic batching introduces significant engineering
+    overhead
+
+
+
+                                                                          63
+    Conclusion
+
+Idea: HedraRAG bridges the gap between high-level RAG heterogeneity and
+low-level LLM and vector search backends
+●    Defining transformation operations, semantic-aware speculative execution,
+     and partial GPU index caching
+Result: HedraRAG outperforms existing RAG systems across a range of models
+and work-flows
+●    Shows the value of rethinking system design to address the challenges of
+     heterogeneous AI pipelines.
+                                                                                 64
+Future Work - HedraRAG
+
+Hardware
+ ● Improve PCIe so hot cluster cache can be stored on CPU
+    instead
+
+Software
+ ● Determining KV Cache/hot cluster cache allocation is
+    done with offline profiling. Could be done using a resource
+    manager to be more adaptable at runtime
+METIS & HedraRAG Comparison
+
+
+
+
+                              66
+METIS & HedraRAG
+  Feature               METIS                                      HedraRAG
+  Optimization Layer    Application / Workflow Layer               System / Infrastructure Layer
+                                                                   Maximize Latency & Throughput
+  Core Goal             Balance the Quality vs. Delay tradeoff
+                                                                   efficiency
+
+                        LLM-based query profiling, rule-based      Dynamic pipelining, speculative
+  Primary Mechanisms
+                        config mapping, joint scheduling           execution, partial GPU indexing
+
+                                                                   Cross-Query: Manages concurrent
+                        Per-Query: Adjusts knobs based on input
+  Adaptation Strategy                                              requests using dynamic batching and
+                        complexity
+                                                                   vector caching
+
+                        Prevents wasting compute on simple         Drastically reduces wait times for long
+  Key Advantage         queries while ensuring high accuracy for   search calls and prevents CPU/GPU
+                        complex ones                               bottlenecks
+
+                                                                   High architectural complexity from
+                        Initial latency penalty from running the
+  Main Overhead                                                    managing async cache updates and
+                        LLM profiler before actual RAG execution
+                                                                   speculation rollbacks
+

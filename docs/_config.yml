@@ -1,0 +1,8 @@
+markdown: kramdown
+kramdown:
+  input: GFM
+  math_engine: mathjax
+
+title: CSE 585 大规模可扩展AI系统 · 中译版
+description: Advanced Scalable Systems for Agentic AI — Chinese Translation
+theme: jekyll-theme-cayman

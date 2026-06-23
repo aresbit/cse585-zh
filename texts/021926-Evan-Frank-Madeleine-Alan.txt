@@ -1,0 +1,483 @@
+LLM Inference
+NanoFlow (‘25) and MOONCAKE (‘25)
+
+Alan, Evan, Madeleine, Frank
+February 19, 2026
+Agenda:
+●   Background/Introduction
+●   NanoFlow (‘25)
+●   MOONCAKE (‘25)
+●   Conclusion and Thoughts
+●   Q&A Discussion
+Prefill and Decode
+             Preﬁll                    Decode
+ ● Parallel attention over   ● Sequential with
+    tokens                      attention over previous
+ ● Compute-heavy                tokens
+    (GEMMs)                  ● Memory-heavy, latency
+                                critical
+Bounding Operations (Roofline Model)
+● Performance = min(Compute Bound, Memory-Bound)
+
+● Arithmetic Intensity (AI) = (FLOPs/Bytes Moved)
+
+● Preﬁll sits near the compute roof
+
+● Decode near memory roof
+KV Cache
+ ● Stores Key Value vector pairs
+
+ ● Avoid recomputing attention for preﬁx
+NanoFlow (2025)
+Towards Optimal Large Language Model Serving
+Throughput
+Compute-bound vs Memory-bound
+ ● Nanoﬂow T = max(Tcompute, Tmemory, Tnetwork)
+
+ ● Compute Dominates over end to end pipeline
+
+ ● Batching changes the game
+
+ ● Grouped Query Attention (GQA)
+NanoFlow - Compute-Bound
+NanoFlow - Compute-Bound
+Nanobatches
+ ● Problem
+    ○ Decode iterations execute sequentially
+    ○ GPU compute underutilized
+ ● Idea
+    ○ Split each iteration into smaller independent chunks
+    ○ Execute chunks from different iterations in parallel
+Nanobatches
+ ● Fine-grained slice of a model iteration
+ ● Overlap compute-heavy and memory-heavy work
+ ● Increase tensor core utilization
+Nano-Operators
+ ● Transformer layers contain heterogeneous
+   operations
+    ○   Decompose layers into smaller operators
+    ○   Treat them as schedulable units
+    ○   Nano-operator = a ﬁne-grained sub-operation within a transformer layer
+    ○   Interleave nano-operators across nanobatches, and overlap compute-bound +
+        memory-bound work
+ ● Examples
+    ○   QKV projection
+    ○   Attention score computation
+NanoFlow
+Nano-ﬂow design
+Nano batches
+Auto-search algorithm
+Experiments and Evaluation
+NanoFlow
+Key Factors of Serving
+Throughput
+●   Hardware speciﬁcation
+●   Model conﬁguration
+●   User query statistics
+●   Batch size
+NanoFlow Design Overview
+ ● Automated Pipeline Search
+   ○ Kernel Proﬁling and Interference Modeling
+   ○ Auto-search Stage I: Pipeline Structure Search
+   ○ Auto-search Stage II: Reﬁning the Pipeline
+ ● NanoFlow Runtime
+   ○ Request Scheduling
+   ○ KV-cache Management
+Automated Pipeline Search Motivation
+ ● Different GPU’s and model’s have different preferences for:
+    ○ Number of Nano-Batches
+    ○ Size of Nano-Batches
+    ○ Ordering of Nano-Operations
+ ● Idea: automatically search for the best strategy
+Automated Pipeline Search Phases
+ ● Phase I:
+   ○ Drafts schedule that minimizes pipeline bubbles
+   ○ Assumes interference-free runtimes
+   ○ Determines nano-batch splits, ordering, and overlap
+      decisions
+ ● Phase II:
+   ○ Adds resource allocation to schedule, accounting for
+      performance degradation
+   ○ Reﬁnes execution time to minimize pipeline latency
+Kernel Profiling and Interference
+Modeling
+ ● Determine the maximum dense batch size
+   ○ Limited by GPU memory (weights + KV cache)
+   ○ Sets upper bound for proﬁling batch size
+ ● Proﬁling interference-free kernels
+   ○ Run compute, memory, and network kernels in isolation
+   ○ For each (kernel, batch size), record best runtime
+Interference Modeling (cont.)
+ ● Proﬁling kernels with
+   interference
+    ○ Run kernels pairwise
+       with compute
+    ○ Measure slowdown
+       to estimate resource
+       share R
+    ○ Build interference
+       mapping: R → P
+Stage I: Pipeline Structure Search
+ ● Goal: remove pipeline bubbles
+
+      Inputs                                    Outputs
+
+Execution Time Map                           NanoBatch Num
+     Op, B → t        Mixed Integer Linear
+                         Programming         NanoBatch Size
+ Dependency DAG                              NanoOp Ordering
+Stage I: Constraints
+ ● Number of nano-operations
+   ○ Split operations into nano-operations
+ ● Batch size & runtime
+   ○ Selected from proﬁling results
+ ● Dependencies
+ ● Overlap rules
+   ○ Overlap operation with different resource constraints
+ ● Operation transformations
+   ○ Allow equivalent collectives (AG ↔ AR)
+Design Example:
+Stage II: Refining the Pipeline
+ ● Goal:
+   ○ Minimize pipeline time considering interference
+      Inputs
+ Execution Time Map
+     Op, B, R → t                                   Outputs
+  Dependency DAG       Mixed Integer Linear
+   NanoBatch Num          Programming         Resource Allocation R
+   NanoBatch Size
+  NanoOp Ordering
+Stage II: Constraints
+ ● Pipeline structure
+    ○ Ordering and batch sizes ﬁxed from Stage I
+ ● GPU resource utilization
+    ○ Sum of resource shares ∑ R ≤ 1.0 at all times
+ ● Execution time
+    ○ Runtime = D_best / P
+    ○ D_best: best execution time without interference
+Example Pipeline:
+Example Pipeline with NanoFlow:
+NanoFlow Runtime
+ ● Request Scheduling:
+   ○ Batch formation
+   ○ Asynchronous scheduling
+ ● KV-cache Management:
+   ○ Simultaneous oﬄoading
+   ○ Host KV-cache management
+   ○ KV-cache loading and scattering
+Request Scheduling
+ ● Batch formation
+   ○ Maintain a stable dense token batch for high GPU utilization
+   ○ Prioritize unﬁnished decode requests
+   ○ Fill remaining capacity using token-level preﬁll chunks
+Request Scheduling (cont.)
+ ● Asynchronous scheduling
+   ○ Batch formation is CPU-intensive
+   ○ Construct next batch while GPU executes current iteration
+   ○ Finished requests removed one iteration later (negligible
+      overhead)
+KV-cache Management
+ ● Simultaneous oﬄoading
+   ○ Oﬄoad KV-cache immediately after generation
+   ○ Overlap transfers with computation to hide latency
+ ● Host KV-cache management
+   ○ Hierarchical cache across GPU, CPU memory, and SSD
+   ○ LRU policy manages host-side KV-cache
+KV-cache Management (cont.)
+ ● Eﬃcient loading
+    ○ PagedAttention (2023) based GPU memory layout
+    ○ Copy to contiguous GPU buffer, then scatter to pages
+    ○ Achieves 7-10⨉ higher bandwidth for host-to-device
+      copy
+NanoFlow Evaluation
+NanoFlow Experiments
+ ●   Throughput
+ ●   Latency
+ ●   Ablation Study
+ ●   Resource Usage
+ ●   Performance of Other LLMs
+NanoFlow Experiment Setup
+ ● Hardware:                ● Workloads:
+   ○ 8 ⨉ A100 90GB SXM
+      GPUs interconnected
+      via NVLink
+ ● Model:
+   ○ LLaMA-2-70B model
+ ● Baselines:
+   ○ vLLM
+   ○ DeepSpeed-FastGen
+   ○ TensorRT-LLM
+NanoFlow Throughput
+ ● Experiment:
+    ○ Real workloads sampled
+      from conversational
+      datasets
+    ○ Additional ﬁxed-length
+      workloads for controlled
+      comparison
+NanoFlow Latency
+ ● Experiment:
+    ○ Request traces generated from real datasets
+    ○ Gradually increase request arrival rate
+    ○ Measure normalized end-to-end latency
+NanoFlow Ablation Study
+ ● Experiment:
+    ○ Sequential execution (no nano-batching, no overlap)
+    ○ Nano-batching only (no overlap)
+    ○ NanoFlow-oﬄoad (enable KV-cache oﬄoading)
+NanoFlow Resource Usage
+ ● Key observation:
+   ○ NanoFlow achieves higher and more balanced
+       utilization across compute, memory, and network
+       resources
+NanoFlow Performance on LLMs
+ ● Experiment:
+    ○ Evaluate throughput with constant length of input 1024
+      and output 512
+MOONCAKE (2025)
+Trading More Storage for Less Computation -
+A KVCache-centric Architecture for Serving LLM
+Chatbot
+More Storage for Less Computation
+Past Works
+● Separation of preﬁll and decode stages
+● Local caching of KVCache from preﬁll stages
+
+Kimi: goal is to maximize overall throughput for a large-scale
+LLM for large-requests
+ ● Longer request context → larger KVCache
+ ● Require a lot more storage!!!
+Challenge to Store Large KVCache
+One token KVCache is very large   KV Cache linearly increase with
+                                        sequence length
+Challenge to Store Large KVCache
+One token KVCache is very large   KV Cache linearly increase with
+                                        sequence length
+             Solution: Global Cache!
+Global cache can reduce preﬁll computation
+MOONCAKE
+KVCache-centric global cache and scheduler with
+disaggregated preﬁll and decode instances
+
+1. MOONCAKE Store: manages storage and transfer of
+   global KVCache blocks
+
+2. Conductor: global scheduler responsible for dispatching
+   requests based on current distribution of KVCache and
+   workload
+Preﬁll Instances
+
+
+
+
+   Decode Instances
+MOONCAKE Store
+Conductor
+Inference Workflow
+1.   KVCache Reuse: reusable
+     KVCache blocks transferred to
+     preﬁll instance
+2.   Incremental preﬁll: Preﬁll stage
+3.   KVCache Transfer: Stream
+     generated KVCache to designated
+     decoding instance
+4.   Decoding: decoding request joins
+     next batch
+MOONCAKE Store
+1. MOONCAKE Store
+MOONCAKE Store is a distributed
+global cache of KVCache
+ ● KVCache stored as paged
+    blocks within a distributed
+    cache pool
+ ● Offers object-based API to
+    facilitate KVCaching
+Transfer Engine
+Transfer Engine
+ Designed to effectively transfer KVCache between preﬁll and
+ decode instances and throughout MOONCAKE Store
+  ● Network setup: Mooncake relies on high-bandwidth
+    network interconnect → utilizes RoCEv2
+  ● Topology Matrix: categorizes Network Interface Cards
+    (NICs) into preferred and secondary
+  ● Endpoint management: connection between instances
+    are managed as “endpoints” that are managed in a pool
+Topology-aware path selection enables eﬃcient
+   connection and execution of data transfer
+MOONCAKE Store Prefill Pool
+Disaggregated pool of preﬁll instances handle incoming requests
+● Handle Overload: Conductor decides which preﬁll instance to
+    send request to based on computation overhead
+● Chunked Pipeline Parallelism (CPP): request context input is
+    partitioned into chunks that are processed across multiple
+    instances in parallel
+Conductor
+2. Conductor: Global Scheduler
+Global scheduler goal is
+● Preﬁll Stage: reuse as much
+    KVCache as possible
+● Decode Stage: aggregate as
+    many tokens as possible to
+    improve MFU time and meet TBT
+
+How does conductor pick best preﬁll
+and decode instances for a request?
+ Scheduling Algorithm
+1.   Hash request preﬁll context
+2.   Find instance with best global preﬁx match
+3.   For each node in preﬁll pool
+     a. If global prefix match is much longer than current prefix match,
+          estimate time to transfer KVCache from best global prefix match
+     b. Else, time to transfer is 0 (recompute cache on current prefill instance)
+     c. Estimate prefill queue time and prefill execution time
+4.   Select preﬁll instance with shortest TTFT
+How to Estimate Prefill Time?
+Estimate Preﬁll Queue Time
+ ● Aggregate the preﬁll times of all queued requests for current
+    instance
+
+Estimate Preﬁll Execution Time
+ ● Based on request length
+ ● Polynomial regression model ﬁtted with oﬄine data
+
+TTFTs are computed in parallel → estimation processing time is
+negligible compared to inference time
+Cache Load Balancing
+Some requests will not always be sent to preﬁll instance with longest
+preﬁx cache match due to high instance load
+ ● Is it faster to transfer KVCache from best match or recompute
+    tokens?
+     ○ Balancing threshold is set to determine this threshold
+     ○ Lower threshold means that popular caches are more likely to
+         be replicated across prefill instance
+
+Reduce preﬁll time and distribute hotspot caches!
+MOONCAKE Evaluation
+Evaluation
+ 1. Does MOONCAKE outperform existing LLM inference
+    systems in real-world scenarios?
+ 2. Compared to conventional preﬁx caching methods, does the
+    design on MOONCAKE Store signiﬁcantly improve
+    MOONCAKE’s performance?
+Evaluation
+ 1. Does MOONCAKE outperform existing LLM inference
+    systems in real-world scenarios?
+Setup
+ ●   Evaluated on a dummy LLaMA3-70B model
+ ●   Baseline
+          ○ vLLM: state of the art serving system, which does not
+              separate preﬁll and decode into different nodes
+          ○ vLLM with chunked preﬁll
+          ○ vLLM with preﬁx cache (local to each node)
+ ●   Workloads
+          ○ Conversation, Tool & Agent, Synthetic
+ ●   Service Level Objectives (SLOs): metrics that deﬁne good service
+          ○ Time to First Token(TTFT)
+          ○ Time between Token (TBT)
+Workloads
+Cache ratio: % of prompt tokens that can be served from KV
+cache during preﬁll
+Workloads
+Cache ratio: % of prompt tokens that can be served from KV
+cache during preﬁll
+Workloads
+Cache ratio: % of prompt tokens that can be served from KV
+cache during preﬁll
+Effective Request Capacity
+Effective Request Capacity: % of incoming requests that the
+system can successfully handle while still meeting its SLOs
+     Conversation
+Effective Request Capacity
+Effective Request Capacity: % of incoming requests that the
+system can successfully handle while still meeting its SLOs
+     Conversation             Tool & Agent
+Effective Request Capacity
+Effective Request Capacity: % of incoming requests that the
+system can successfully handle while still meeting its SLOs
+     Conversation             Tool & Agent             Synthetic
+Prefill GPU Time
+ ● Motivation: Preﬁll GPU time is positively correlated with
+   requests’ TTFT and serving costs
+ ● Mooncake exhibits signiﬁcantly less preﬁll GPU time
+Evaluation
+ 2. Compared to conventional preﬁx caching methods, does the
+ design on MOONCAKE Store signiﬁcantly improve MOONCAKE’s
+ performance?
+Impact of Cache Capacity
+Impact of Global Cache
+Replicas
+ ● Recorded the cumulative access counts of all cache blocks
+   and ranked them
+KV Transfer Engine Performance
+End-to-End Latency Breakdown
+Conclusion + Thoughts
+ Comparisons
+                    Nanoﬂow              Mooncake
+
+Scope               Intra-node           Inter-node
+
+Disaggregation of   A single node is     Disaggregation of
+nodes (preﬁll &     allowed to perform   preﬁll and decode
+decode)             both preﬁll and      nodes
+                    decode operations
+Challenges and Limitations
+ 1. Nanoﬂow
+    a. Signiﬁcant improvements for latency only occur at high
+       request rates
+    b. Nano-batches and overlap do not seem to provide the
+       majority of the performance increase
+ 2. Mooncake
+    a. Requires high bandwidth
+        i. >100 Gbps to ensure optimal system performance
+    b. Demonstrated results only over 3 types of workloads
+        i. All three workloads had high input lengths
+Future Works
+ 1. Nanoﬂow
+    a. Dynamic scheduling based on request rate
+ 2. Mooncake
+    a. More custom and eﬃcient cache design and eviction
+       policies
+    b. SLO differentiation across different kinds of workloads
+    c. More ﬂexible way to compute cache balancing
+       threshold based on cost of recomputation or other
+       factors
+Thank you!
+Q&A!
+Things to cover:
+-   Background (5min ) (Alan)
+      -   Prefill and Decode
+      -   Bounding Operations
+             -     roofline model
+      -   KV cache
+             -     Important operations
+-   NanoFlow (10)
+      -   Analysis of Compute-bound (motivates nanoflow)
+      -   Nano-flow design (Evan)
+            -    Nano batches
+            -    Auto-search algorithm
+      -   Experiments and Evaluation
+-   Mooncake (10) (Madeleine)
+      -   Motivations/Intro
+      -   Mooncake Design
+            -    Disaggregation of Prefill and Decode (mooncake store)
+            -    Transfer Engine (network)
+            -    Chunked Prefill pipeline
+      -   Scheduling (done by conductor)
+            -    Cache load balancing
+      -   Experiments and Evaluation (frank)
+-   Paper Comparison (2)
+      -   Mooncake operates on global level (disaggregation of nodes from the beginning)
+      -   Nanoflow operates on per GPU scale, parallelizing operations on the intra-device level
+-   Future Work and Weaknesses (3)
+Things to keep in mind
+ -   Implementation Fairness
+ -   Parameter Tuning: was everything tuned correctly
+ -   Model Selection: do the models reflect current state-of-the-art
+ -   Workload diversity
+ -   Practical latency: connection between reported metrics and absolute
+     user-experienced latency
+ -   Metric selection
+ -   Performance distribution
+ -   No obscuring normalization
+ -
+

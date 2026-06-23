@@ -1,0 +1,738 @@
+          Efficient Inference Serving Systems
+          Cornserve: Efficiently Serving Any-to-Any Multimodal Models
+          NIRVANA: Approximate Caching for Efficiently Serving Diffusion Models
+
+          Zhengqing Liu, Barry Lyu, Yile Sun, Jingjing Zhang
+
+
+
+
+CSE 585 Presentation | Feb 26                                                     1
+Cornserve
+Efficiently Serving Any-to-Any Multimodal
+Models
+
+
+
+                                            2
+Motivation: Challenges in GenAI Serving
+Optimizing Text-Only LLMs ≠ Optimizing Multi-Modal GenAI
+●   Heterogeneous workload (6-40% text-only workload)
+●   Heterogeneous model component (Multi-Modal Encoders + Generators)
+●   Optimization levers depends model and workload characteristics
+
+
+
+
+                                                                        3
+Background: Any-to-Any Multimodal Models
+
+
+                                E: encoder
+                                L: LLM
+                                G: generator
+                                Lth: thinker
+                                Lta: talker
+
+
+
+                                               4
+Challenge
+1.   Request type and computation path heterogeneity
+2.   Computation scaling heterogeneity
+
+
+
+
+ Maximum throughput (requests/s) of each modality component on one
+ A100-80GB. Empty cells mean the model does not have that component.
+                                                                       5
+                                                    E: encoder
+                                                    P: prefill
+                                                    D: decode
+
+
+
+
+The best deployment strategy depends on the model and the
+workload.
+                                                                 6
+Existing Systems are Point Solutions
+●   vLLM or SGLang: text-only and multimodal input LLMs
+●   xDiT: diffusion models
+
+
+       Need an automatic planner for any-to-any model
+
+
+
+
+                                                          7
+System Overview
+
+
+
+
+                  8
+Planner: Inputs & Outputs
+ Model executor graph
+                                                 Deployment plan:
+                                                  ● Mixture of executor
+                                                     options
+                              Planner             ● Number of replicas for
+                                                     each option
+       Workload
+  (request distribution)
+
+      Objective:
+      1. Maximize request throughput given a GPU budget.
+      2. Minimize GPU usage given a target request throughput.
+                                                                             9
+Model executor graph
+
+
+
+
+ Workload
+ (request distribution)
+
+
+                          10
+Multicommodity network design problem
+ ● Goal: find minimal number of GPUs given target request throughput
+ ● Variables:
+      ○ Placement: How many replicas of executor s run on node h?
+      ○ Routing: How much traffic of type t takes path p?
+      ○ Physical Flow: How much data flows between node h and node h’ for logical
+         connection (s, s’)?
+ ● Constraints:                                               NP Hard
+      ○ Demand constraint, node capacity, link capacity
+
+                                                                                    11
+Planner: Cell Abstraction
+ ●   Insight:
+      ○ Intra-server: communication is cheap
+      ○ Inter-server: communication is expensive
+ ●   Cell: fundamental unit of high-bandwidth compute (always a
+     power of 2)
+
+
+
+
+                                                                  12
+ Planner: Intra-Cell Planning
+Simplified multicommodity network design problem
+ ● Goal: find minimal number of GPUs given target request throughput
+ ● Variables:
+     ○ Placement: How many replicas of executor s run on node h?
+     ○ Routing: How much traffic of type t takes path p?
+     ○ Physical Flow: How much data flows between node h and node h’ for
+         logical connection (s, s’)?
+ ● Constraints:
+     ○ Demand constraint, node capacity, link capacity
+                                                                           13
+             Planner: Building
+                Efficient Cells
+For each possible power of 2 size
+     Run the intra-cell solver
+
+    Prune inefficient cells:
+    Make sure a larger cell is better
+    than the sum of its parts
+
+
+
+                                        14
+Planner: Building Efficient Cells
+
+
+ 1
+GPU
+               2
+              GPU
+                                     4
+                                    GPU
+                                                              4
+                                                             GPU       …
+10 rps       30 rps                50 rps                   70 rps
+
+
+
+         Incrementally search for the optimal intra-cell deployment.
+
+                                                                           15
+Planner: Offline Inter-Cell Planning
+ ●   Input: efficient cells (larger cells are always more efficient)
+ ●   Output: cell mixture
+
+Scenario A: maximize throughput (fixed budget N)
+Algorithm: binary decomposition
+
+Scenario B: minimize GPUs (fixed demand R)
+Algorithm: Greedy
+
+
+                                                                       16
+Planner: A Toy Example
+
+
+
+
+                         17
+Distributed Runtime
+
+Given an offline resource allocation:
+
+Runtime for the online serving phase:
+●   API abstraction to express Any-to-Any model computation.
+●   Heterogeneous model component (Multi-Modal Encoders + Generators)
+●   Request routing and load balancing
+
+
+                                                                        18
+Task Abstraction
+
+Expressing Any-to-Any Compute:
+●   Model invocation depends on incoming request type
+●   Model inference logic can contain arbitrary processing
+Provide a library of unit task classes:
+    LLMTask, EncoderTask, …
+
+
+
+                                                             19
+                       MLLM Task                                                          Router Composite Task
+
+                                       Whether there is a
+                                       separate image encoder
+
+
+
+Initialization ->
+                                                                Path Probabilities for
+                                                                Text-only vs image+text ->
+                              Whether LLM has its own
+                              encoder
+
+
+
+
+Computation ->
+                                                                               Select a path ->
+
+
+
+
+                                                                Three Possible Paths ->
+
+
+
+                                                                                                                  20
+
+
+
+
+                    Task Abstraction Allows Composing Dynamic Tasks
+Record & Replay Graph Invocation
+Upon receiving request at gateway:                 Pick and mock path ->
+
+Run invoke in record mode:
+    Mock results and record invocations
+    Reconstruct recorded graph and send to Task Dispatcher
+    Task Dispatcher determines executors for each unit invocation.
+Then run invoke in replay mode:
+    Preserve same path selection                 Execute the same path ->
+    Run actual computation
+
+                                                                            21
+Implementation                              Evaluation Setup
+15000 line of python on top of Kubernetes   2 nodes, each with 8 A100 GPU and NVLink.
+LLM executor w/ vLLM                        Cross-node bandwidth over RDMA
+Intra-node transfer:
+                                            Text/Audio output: Qwen 3 Omni, 2,5 Omni
+Shared Memory                               Text output: Qwen 2.5 VL 32, Intern VL 3 38B
+                                            Image output: Qwen-Image
+Inter-node transfer:
+RDMA via UCX                                Baseline:
+                                            Text output with vLLM
+                                            Image/Audio Output with HuggingFace diffusers +
+                                            transformers
+
+
+
+                                                                                              22
+Evaluation (Text + Audio Output)
+
+
+
+
+ (a) 3.09x / 3.81x speedup on 8/16 GPU
+ (b) 2.68x speedup on 16 vs 8 GPU        More than 2x speed from 8->16 GPU:
+                                         8 GPU cell can’t balance throughput
+                                                                               23
+Evaluation (Text + Audio Output)
+
+
+
+
+                                        ●   Monolithic models only make progress on one
+                                            component at a time (CornServe reduces blocking)
+  Significant improvement in latency,
+  especially, tail latency.             ●   Disaggregating audio generator allows continuous
+                                            batching on the generator.
+                                                                                               24
+Evaluation (Text-only Output w/ Real Workload)
+
+
+
+
+ Monolithic is best: ServeGen workload is   Disaggregating increases throughput balance but
+ decode bound and KV Cache capacity is      decreases absolute throughput because it reduces KV
+ the bottleneck                             Cache.
+                                                                                                  25
+Evaluation (Text-only Output w/ Controlled Workload)
+
+
+                       InternVL 3 38B Less Text: CornServe outperforms existing
+                       strategies. Due to (1) disaggregation opportunities (KV
+                       Cache is not bottleneck), and (2) better load balancing for
+                       encoding.
+
+                       Qwen 2.5 VL 32B: Monolithic is the best for all workloads.
+                       Because the encoder is much smaller, and GPUs may be
+                       underutilized. (Also less KV Cache)
+
+
+
+
+                                                                                     26
+Evaluation (Text-only Output w/ Controlled Workload)
+
+
+
+                            CornServe gives superior latency curves:
+                            (a)   Monolithic suffers from limited KV cache and
+                                  queueing delay
+                            (b)   CornServe reduces E/P/D interference.
+
+
+
+
+                                                                                 27
+Evaluation (Image Output)
+Qwen 2.5 VL 7B + 20B Diffusion Transformer
+CornServe always chooses monolithic: Computational heterogeneity between LLM
+and DiT can’t be balanced within 16-GPU cell.
+
+
+Evaluation (Request-Static Routing)
+ InternVL 3 38B w/ 4 Encoder + 6 Monolithic deployment.
+ 3.7x higher throughput with request-static routing.
+ Dynamic Routing:
+ High Control Plane Overhead: Frequent Queue length queries
+
+                                                                               28
+NIRVANA
+Approximate Caching for Efficiently
+Serving Diffusion Models
+
+
+
+                                      29
+Diffusion Model
+Diffusion models are networks aiming to denoise a random Gaussian
+noise to generate images conditioned on texts.
+
+
+
+
+                                                                    30
+Training of Diffusion Model
+Diffusion models consist of two processes:
+Forward diffusion process that gradually adds noise to input.
+Reverse denoising process that learns to generate data by denoising.
+
+
+
+
+                                                                       31
+Inference of Diffusion Model
+Input Prompt (c): An astronaut riding a horse.
+                                                 Massive
+                                                 Computation Per
+                                                 Step: Each step
+                                                 requires a full forward
+                                                 pass through a large
+                                                 backbone.
+
+
+
+                                                                           32
+Challenges
+
+
+
+
+  Pretty Slow: Traditional diffusion models require ~1000 steps to generate
+  a single image.
+                                                                              33
+      Previous Works
+
+                                                                                                                                             Sampling Optimization:
+                                                                                                                                             learn the mathematical
+                                                                                                                                             trajectory of the diffusion
+                                                                                                                                             process to compress
+                                                                                                                                             multiple denoising steps
+                                                                                                                                             into one
+
+
+
+[1] Hongkai Zheng, Weili Nie, Arash Vahdat, Kamyar Azizzadenesheli, and Anima Anandkumar. Fast sampling of diffusion models via operator learning. In ICML 2023.
+[2] Chenlin Meng, Robin Rombach, Ruiqi Gao, Diederik Kingma, Stefano Ermon, Jonathan Ho, and Tim Salimans. On distillation of guided diffusion models. In CVPR, 2023.      34
+      Previous Works
+
+                                                                                                                                                 Model Optimization:
+                                                                                                                                                 distillation and pruning
+                                                                                                                                                 make the model
+                                                                                                                                                 smaller and faster.
+                                                                                                                                                 They overlooked the
+                                                                                                                                                 use of systems across
+                                                                                                                                                 multiple generations.
+
+
+
+[1] Hongkai Zheng, Weili Nie, Arash Vahdat, Kamyar Azizzadenesheli, and Anima Anandkumar. Fast sampling of diffusion models via operator learning. In ICML 2023.
+[2] Chenlin Meng, Robin Rombach, Ruiqi Gao, Diederik Kingma, Stefano Ermon, Jonathan Ho, and Tim Salimans. On distillation of guided diffusion models. In CVPR, 2023.       35
+Proposed Caching Technique
+
+ Intermediate states can be cached!
+
+
+
+
+                                      Reduce the generation time by
+                                      reusing cached intermediate
+                                      states from similar prior
+                                      prompts.
+                                                                      36
+Prompt Analysis
+ max dist between samples within a cluster
+                                              ● Group similar prompts
+                                              ● Track longevity of popular clusters
+                                              ● Repeat for different eps
+                                             Result: Popular clusters remain “hot”
+                                             for several days if they are loosely
+                                             packed.
+
+                                             Conclusion: Overall similarity
+                                             stays strong over time!
+
+                                                                                      37
+Prompt Analysis
+                  Split prompts based on length
+                  Vary similarity level in pairs of
+                  prompts
+                  Track avg # of attribute changes
+                  Result: As the cos-sim increases,
+                  the average # of changes in
+                  attributes decreases.
+
+                  Conclusion: cos-sim as a good
+                  metric to indicate similarity
+                  between prompts
+                                                      38
+Prompt Analysis
+
+                  High Intra-session
+                  Similarity: Users
+                  tend to use similar
+                  prompts within a
+                  session.
+                  High Inter-user
+                  Similarity: Different
+                  users often request
+                  similar prompts.
+
+                                          39
+Proposed Approximate Caching
+
+
+
+
+                               40
+Proposed Approximate Caching
+
+
+                               ●   Different features
+                                   form gradually
+                               ●   Cache early
+                                   intermediate states
+                               ●   Skip initial steps for
+                                   future prompts
+
+
+
+
+                                                            41
+Proposed Approximate Caching
+
+                          K: # of skipped steps
+                          N: original # of steps to
+                          generate an image
+                          Hit: if an image can be
+                          reconditioned
+                          h(k): Hit rate using N-K steps
+
+
+
+
+                                                           42
+Cache Selection
+
+
+                  How to decide K?
+                  Conclusion: More steps
+                  can be skipped for a
+                  prompt if its cache is
+                  more similar
+
+
+
+
+                                           43
+Cache Selection
+
+
+
+
+●   Generate images for queries at
+    different K values               ●   Map from similarity
+●   Proﬁle image quality for             score to the max K
+    different prompt-cache               that can be skipped
+                                                               44
+    similarity levels
+System Pipeline
+                  A.   NIRVANA first computes
+                       a 768-dimensional
+                       vector CLIP embedding
+
+
+
+
+                                                45
+System Pipeline
+                  B. Match Predictor predicts if
+                  an embedding close enough
+                  to ep is likely to be present in
+                  the VDB.
+
+
+                  Match predictor is a
+                  One-Class SVM trained with
+                  embedding in VDB.
+                                                     46
+System Pipeline
+                  C. NIRVANA stores the
+                  embedding of the historical
+                  prompts in a vector-database.
+
+
+
+
+                  Vector-database deployed on
+                  AWS EC2 and connected to
+                  system through sub-network.
+                                                  47
+System Pipeline
+                  D. Use the cache selection
+                  mechanism as mentioned before
+                  to determine the layer of Latent
+                  noise to retrieve.
+
+
+
+
+                                               48
+System Pipeline
+                  E. The cache for latent image
+                  noise of different steps is stored
+                  in EFS.
+
+
+
+
+                  Nirvana uses AWS elastic file
+                  service.
+
+                                                  49
+LCBFU Policy
+               Take into account both the
+               frequency a cache block is
+               accessed and the potential saving
+               (the number of step it can skip).
+
+
+
+
+                                                   50
+Evaluation
+
+Use real prompt traces from
+production with two dataset:
+System-X and Diffusion DB
+
+Baseline: GPT-cache (no
+recomputation just pure cache),
+Small Model, etc
+
+
+                                  51
+     Evaluation - Quality
+Evaluate Nirvana quality using FID,
+CLIP and PickScore.
+
+Conduct a user study with 60
+participants.
+
+
+
+
+                                      52
+Evaluation - Latency
+
+                       The latency for Nirvana is
+                       20% lower than Vanilla
+                       while maintaining similar
+                       quality.
+
+
+
+
+                                                    53
+Evaluation - Cost and Throughput
+The throughput of Nirvana System is 25% higher than vanilla while the
+cost is 20% lower.
+
+
+
+
+                                                                        54
+Evaluation - LCBFU Policy
+
+                      We evaluate the cache hit
+                      rate and compute saving by
+                      comparing it with traditional
+                      eviction policy.
+
+
+
+
+                                                      55
+Sensitivity Analysis - Prompt embedding
+
+                            We experiment with
+                            different text embedding
+                            generator on their quality,
+                            hit rate and compute
+                            savings.
+
+
+
+
+                                                          56
+Sensitivity Analysis - Match Prediction
+
+                            We assess the effectiveness
+                            of match-predictor by
+                            measuring overhead.
+                            Lower minimum overhead.
+
+
+
+
+                                                          57
+    Comparison
+           Cornserve: Any-to-Any
+Feature                                     NIRVANA: Approximate Caching
+           Serving
+
+
+           Solves resource allocation by
+                                            Reuses intermediate noise states
+Key Idea   abstracting GPUs into cells to
+                                            from similar prior prompts to
+           balances heterogeneous
+                                            reduce compute
+           components
+
+                                                                               58
+Limitations
+
+NIRVANA
+1.   Domain Specific: Only applicable to iterative models (diffusion)
+2.   Cache Dependencies: Effectiveness relies heavily on prompt
+     similarity in the workload
+
+
+
+
+                                                                        59
+Limitations
+
+Cornserve
+1.   Complexity: Requires users to define explicit computation paths.
+2.   The overhead of the framework is not thoroughly understood
+3.   KVCache bottleneck limits optimization in text-heavy workloads
+4.   Replica-level scheduling and placement is not clearly explained.
+
+
+
+
+                                                                        60
+Limitations
+
+Cornserve
+1.   Complexity: Requires model developers to define explicit computation
+     paths.
+2.   KVCache bottleneck limits optimization in text-heavy workloads
+
+
+
+
+                                                                            61
+Future Direction
+
+Nirvana:
+Integrate Nirvana’s caching strategy with scheduling optimization:
+shown in Tetri Serve
+Explore if similar mechanism can be used in other generator model
+
+
+
+
+                                                                     62
+Future Direction
+
+CornServe
+●   Evaluating CornServe on workloads that change overtime.
+●   Scaling CornServe towards larger clusters: May reveal opportunities
+    such as incremental reconfiguration.
+●   Performing memory-aware optimizations to unlock potential in decode
+    heavy workloads.
+
+
+
+                                                                          63
+References
+https://www.usenix.org/system/files/nsdi24-agarwal-shubham.pdf
+https://www.usenix.org/system/files/nsdi24_slides-agarwal_shubham.pdf
+https://journal.everypixel.com/ai-image-statistics
+https://www.cs.cornell.edu/courses/cs4782/2025sp/slides/pdf/week9_2_slides.pdf
+https://overrideturing.github.io/2024/11/04/diffusion%E5%8F%91%E5%B1%95%E8%8
+4%89%E7%BB%9C/index.html
+
+
+
+
+                                                                                 64
+

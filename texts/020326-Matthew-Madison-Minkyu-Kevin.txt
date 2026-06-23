@@ -1,0 +1,792 @@
+Robust Distributed Training
+TrainVerify (‘25) and Oobleck (‘23)
+
+
+Presented by Kevin, Minkyu, Matt, and Maddy
+Feburary 3rd 2026
+
+
+
+
+                                              1
+Agenda
+1.   Introduction
+2.   TrainVerify
+3.   Oobleck
+4.   SuperBench (Optional Reading)
+5.   Conclusion + Thoughts
+6.   Q&A
+
+
+
+
+                                     2
+Introduction
+
+
+
+
+               3
+Pattern 1: LLM Pretraining Gets More Expensive
+
+
+
+
+                                                 4
+Losing even a small fraction of training progress is no longer acceptable
+                                                                            5
+Pattern 2: Training Pipelines Grow More Complex and Rigid
+               Past                                                     Today
+
+
+                                                                  Data Parallelism
+          Data Parallelism
+
+                                                           Tensor                Pipeline
+                                                          Parallelism           Parallelism
+
+  ●    Minimal sharding                               ●     Sharding on many layers
+  ●    Single stage                                   ●     Dozens of stages
+  ●    Simple communication                           ●     Complex state and communication
+
+      Failures invalidate larger portions of work. Correctness becomes harder to reason about   6
+    Reliability Becomes Paramount
+
+Software bugs become:                       Hardware failures become:
+ ● More common                               ● More common
+ ● Harder to detect                          ● Longer to recover from
+ ● More expensive to deal with               ● Much bigger blast radius
+
+
+        Can we mitigate or prevent the effects of these problems?
+
+        TrainVerify                                      Oobleck          7
+TrainVerify (Lu et al., 2025)
+
+
+
+
+                                8
+Parallelism is Hard
+●   Modern pipelines use 1,000-10,000+ GPUs
+●   Scheduling and coordination
+    ○   Spatial-Temporal
+●   Silent bugs waste resources
+    ○   GPUs are expensive
+    ○   Diﬃcult to ﬁnd
+
+                                              9
+    Loss Scaling in Megatron
+●   Megatron uses tensor, data and context parallelism
+●   Tensor parallelism does not affect loss semantics
+●   DP ranks calculate loss locally and average globally
+●   Two ways to scale CP loss
+     ○   Loss centric
+     ○   Gradient centric (Megatron)
+          ■   Calculate local loss
+          ■   Average gradients across CP ranks            10
+    Megatron Does Both?
+                                                               Megatron Gradient
+●   Gradient-Centric Loss (Megatron)
+     ○   Each CP rank calculates loss locally
+     ○   Loss is all-reduced across the CP group
+     ○   Reduced loss is multiplied by context_parallel_size
+     ○   Gradients are divided by (dp x cp)
+     ○   Gradients are all-reduced across (dp + cp) group      Correct Gradient
+
+●   Gradient is now affected by CP size
+     ○   Gradient sharing expects local CP losses
+●   Results in noisier updates
+                                                                                   11
+    Other Silent Bugs
+●   Inconsistent tensor partitioning
+     ○   Gradients are incorrectly computed from non-matching slices of data
+●   Incorrect computation operator parallelism
+     ○   Changing locally computed partial results can change operator
+         semantics
+●   Missing or wrong communication operator
+     ○   Results may be under/over-counted
+●   Incorrect communication group
+     ○   Ranks are separated/combined improperly
+                                                                               12
+    TrainVerify
+●   Establish correctness before training
+●   Compare and verify execution plans
+    ○   Establish parallelization equivalence
+    ○   Mathematically prove execution plan
+        is equivalent to logical plan
+●   Eliminates major classes of bugs
+    ○   Does not guarantee elimination of all
+        bugs                                    13
+    Parallelization Equivalence (PE)
+●   TrainVerify proves correctness by comparing execution plans
+     ○   Deﬁnition 1: “A parallel computation is correct if, for any input, its outputs match
+         the sequential outputs after combining parallel results”
+●   Checks PE by building SMT (Satisﬁable Modulo Theories) formulas and
+    applying a solver
+     ○   SMT Problem extends the SAT Problem (NP-Hard)
+
+
+
+                                                                                                14
+    Obtaining Execution Plans - DFGs
+●   TrainVerify proves correctness of execution plans by
+    comparing Logical Deﬁnitions
+    ○   Checking every operator scales poorly
+    ○   Represented as a Data Flow Graph (DFG)
+         ■   Nodes: Represent operators
+         ■   Edges: Destination operator consumes resultant
+             tensor from the source
+
+
+                                                              15
+    Symbolic DFGs (sDFGs)
+● TrainVerify extends DFGs to include critical information
+    left out by traditional frameworks
+     ○   E.g. backpropagation, optimizer logic, metrics, etc.
+●   DFGs are also symbolized
+     ○   Operations are explicitly replaced with algebraic
+         representations
+     ○   Numeric types are replaced with symbolic real types to
+         avoid precision errors
+          ■   See “Defeating Nondeterminism in LLM Inference”, Thinking
+              Machines                                                    16
+    Lineage
+●   Data structure for how a tensor is partitioned/replicated during parallelization
+     ○   Implies how to recover the logical tensor
+●   Critical bridge between logical and parallelized sDFGs
+●   Not all tensors have lineage
+     ○   Tensors created during parallelization
+
+
+
+
+                                                                                       17
+    Staged Verification
+●   Directly applying the solver to the generated formulas is too expensive
+     ○   The SMT problem is NP-Hard
+●   Staged Veriﬁcation: split the execution plan into stages that can be checked
+    independently
+     ○   If all stages can be veriﬁed, then the execution plan
+         can be veriﬁed
+     ○   Uses lineage to determine which tensors belong to
+         which stages
+     ○   Determines stage boundaries via backward slicing
+                                                                                   18
+    Parallel Solving
+●   Stage outputs are assumed correct when a worker
+    starts
+     ○   Allows a greater degree of parallelism
+●   Inputs are checked against veriﬁed global relation pool
+●   Output is veriﬁed when a worker ﬁnishes
+●   User can bypass certain restrictions
+     ○   ResNet, Deepseek
+
+                                                              19
+    Shape Reduction
+● Even with Parallel Solving, proofs are still too expensive
+     ○   Reduce workload by shrinking dimensions of tensor shapes
+●   SIMD instructions perform the same operation on multiple variables
+     ○   Only need to verify one
+●   Reduced shapes must adhere to multiple constraints
+     ○   Shape alignment
+     ○   Semantic intactness
+     ○   Lineage consistency
+                                                                         20
+TrainVerify Summary
+1.   Compute DFGs
+2.   Apply DFG transformations and
+     compute lineage
+3.   Separate execution plans into
+     stages
+4.   Check for Parallel Equivalence
+     through an SMT solver in
+     parallel
+                                      21
+TrainVerify Evaluation
+
+
+
+
+                         22
+Verifying Real-World LLM Parallelization
+
+TrainVerify completes veriﬁcation within a half-hour
+for moderate-scale plans and a half-day for
+large-scale plans.
+             Llama3   DeepSeek-V3
+
+
+
+
+                                                       23
+Invariance to Original Tensor Shapes
+Veriﬁcation time is independent of actual tensor
+sizes due to shape reduction.
+
+
+
+
+                                                   24
+                           Verification Time
+
+       Main Process Time
+          (mostly sequential)
+                                                                   Parallel Solver Time
+                                                                     (parallel across stages)
+● Iterates over stages
+                                                        ● Initializes symbolic variables
+● Inspects tensor shard
+                                                        ● Performs equivalence checking
+  metadata
+                                                        ● Runs per stage (in parallel)
+● Prepares solver inputs
+
+
+     Verification time is split between lightweight orchestration and heavyweight parallel solving.
+                                                                                                      25
+          Linearity of Verification Time for Parallelization
+          sub-linear increase due to small     linear increase in stages and time, as         linear increase due to copied tensors,
+          increase in comm. ops for each        adding model layers adds operators                 along with the introduction of
+                  additional stage                          sequentially                             communication operators
+time(s)
+
+
+
+
+                                             time(s)
+
+
+
+
+                                                                                        time(s)
+            pipeline parallelism                             layers                                 data parallelism
+                                                                                                     micro batches
+                                                                                                   tensor parallelism
+
+    As the degree of parallelism increases, parallel solver time gradually dominates verification time,
+                        leading to quadratic (or greater) complexity in the solver.                                                    26
+Eliminating Bugs
+                                                   TrainVerify is able to verify incorrect
+                                                   parallelization for these reduced cases:
+                                                    1. comm: incorrect communication
+                                                         operators
+                                                    2. rank: incorrect device assignment
+                                                    3. comp: incorrect partitioning of
+                                                         computational operators
+                                                    4. scaling: incorrect scaling of distributed
+                                                         states
+                                                    5. sched: incorrect pipeline scheduling
+
+
+Bugs that live below the graph abstraction, including local buffer updates and incorrect buffer
+                               management, are out of scope.                                       27
+Oobleck (Jang et al., 2023)
+
+
+
+
+                              28
+Hardware Failures are Inevitable
+●   Training runs last weeks to months
+●   Jobs span hundreds to thousands of GPUs
+●   Hardware failures, i.e. thermal shutdown,
+    now occur on the order of hours or even
+    minutes
+●   Each failure is more expensive
+
+                                                Source: Nebius, Fault-tolerant training: How we build reliable clusters for
+                                                distributed AI workloads (Aug. 28, 2025),
+                                                nebius.com/blog/posts/how-we-build-reliable-clusters.
+                                                                                                                              29
+  Previous Techniques
+Checkpointing and Restart (Varuna)          Redundant Computation (Bamboo)
+ ● Periodically save model state             ● Avoid restarting
+ ● On failure:                               ● Each stage has at least two replicas
+     ○ reload checkpoint                        assigned to it
+     ○ restart execution                     ● When a failure occurs, replicas
+                                                bootstrap a new node
+
+
+           Restart overhead dominates as failure rate increases:
+           ➔ Checkpointing preferred when failure rate is low, redundant
+                computation when it is high
+                                                                                      30
+Both approaches trade useful work for reliability, and the cost grows with
+                               scale!
+
+                                    +
+
+      Neither have strong guarantees for number of permissible faults
+
+
+
+
+                                                                             31
+Oobleck
+●   Conﬁgure execution structure before
+                                                Big Idea: Separate planning
+    training begins (templates)                 and execution!
+    ○   Reuse execution structure when
+        instantiating or updating a pipeline
+    ○   Amortize coordination across failures
+    ○   Ensures fault tolerance of f nodes
+
+
+
+                                                                              32
+Templates
+ ●   Pre-generated execution structure description for a pipeline
+
+
+
+
+                                                                    33
+Templates
+ ●   Each template is logically equivalent to one another
+      ○   Note: Oobleck primarily deals with pipeline parallelism
+
+
+
+
+                                                                    34
+Oobleck Design
+
+
+
+
+                 35
+1.   Generate Pipeline Template
+
+
+2.   Instantiate Pipeline Replicas from Templates
+     & Distribute training work across replicas
+
+
+3.   Detects Node Failure/Addition & Recovery
+
+
+
+
+                                                    36
+1.   Generate Pipeline Template
+
+
+2.   Instantiate Pipeline Replicas from Templates
+     & Distribute training work across replicas
+
+
+3.   Detects Node Failure/Addition & Recovery
+
+
+
+
+                                                    37
+                                                     Node 1      Node 2     Node 3
+
+GOAL: Ensure some combination of templates can
+      always maximize hardware utilization                    Template 1
+
+ -   Figure out how many templates are needed
+                                                       Node 1            Node 2
+       - Generating few restricts the flexibility
+       - Generating too much is expensive
+                                                              Template 2
+
+ -   How many nodes each template should use
+      - Use Frobenius Problem                       Node 1      Node 2       Node 3
+
+
+
+                                                    Node 4      Node 5
+
+
+
+                                                                N=5
+                                                                                      38
+                                                       Node 1     Node 2   Node 3
+GOAL: Ensure some combination of templates can
+      always utilize any number of available nodes            Template 1
+
+  -   Figure out how many templates are needed
+        - Generating few restricts the flexibility
+        - Generating too much is expensive
+
+  -   How many nodes each template should use
+       - Use Frobenius Problem                       Node 1     Node 2     Node 3
+
+
+
+
+                                                     Node 4     Node 5
+
+
+
+                                                                N=5                 39
+                                                      Node 1      Node 2      Node 3
+
+GOAL: Ensure some combination of templates can
+      always utilize any number of available nodes             Template 1
+
+  -   Figure out how many templates are needed
+                                                        Node 1             Node 2
+        - Generating few restricts the flexibility
+        - Generating too much is expensive
+                                                               Template 2
+
+  -   How many nodes each template should use
+       - Use Frobenius Problem                       Node 1      Node 2        Node 3
+
+
+
+
+                                                     Node 4      Node 5
+
+
+
+                                                                N=5                     40
+How many templates & How many nodes for each template?
+
+
+
+                      Frobenius Problem
+Frobenius Problem guarantees that a linear combination of the set of pipeline
+templates use all nodes even after failure
+
+
+
+
+                                                                                41
+     Frobenius Problem (Example)
+-   Generate the template that uses                 If 𝑛0 = 2, N = 13, f = 4 then make a template until the
+    smallest amount of nodes (𝑛0)                   number of node reaches 13 - 4 * 2 = 5
+
+-   Increment the number of nodes for
+                                                           Template 1                  Template 2
+    next templates                                        # of Node: 2                # of Node: 3
+
+-   Make a template until the number of
+    nodes reaches N - f * 𝑛0                               Template 3                  Template 4
+     -   N = number of nodes                              # of Node: 4                # of Node: 5
+     -   f = maximum allowable number of failures
+
+
+
+                                                                                                              42
+1.   Generate Pipeline Template
+
+
+2.   Instantiate Pipeline Replicas from
+     Templates & Distribute training
+     work across replicas
+
+
+3.   Detects Node Failure/Addition & Recovery
+
+
+
+
+                                                43
+      Optimal Pipeline & Batch Distribution Combination
+Multiple Pipeline combination exists
+
+ex) Total 14 Nodes
+    = 2 * (5 node pipeline) + 1 * (4 node pipeline)
+    = 4 * (2 node pipeline) + 2 * (3 node pipeline)
+
+ 1.   Uses Dynamic Programming to enumerate feasible pipeline
+      combinations
+
+ 2.   Distribute batches across pipelines so that all pipelines
+      complete their work in approximately same amount of time.
+
+ 3.   Choose the combination with the highest estimated
+      throughput
+                                                                  44
+1.   Generate Pipeline Template
+
+
+2.   Instantiate Pipeline Replicas from Templates
+     & Distribute training work across replicas
+
+
+3.   Detects Node Failure/Addition &
+     Recovery
+
+
+
+
+                                                    45
+      Recovery Mechanism
+
+-   IF there EXISTS a template that can accommodate
+    remaining nodes, instantiate using the template
+
+
+-   IF there ISN’T a template that can accommodate
+    remaining node,
+
+      -   If there exists a node that can be borrowed from
+          other pipeline and reinstantiate two pipelines
+
+      -   If nodes can’t be borrowed, merge with other
+          pipeline and reinstantiate.
+
+
+                                                             46
+      Recovery Mechanism
+
+-   IF there EXISTS a template that can accommodate
+    remaining nodes, instantiate using the template
+
+
+-   IF there ISN’T a template that can accommodate
+    remaining node,
+
+     -   If there exists a node that can be borrowed
+         from other pipeline and reinstantiate two
+         pipelines
+
+     -   If nodes can’t be borrowed, merge with other
+         pipeline and reinstantiate.
+
+                                                        47
+      Recovery Mechanism
+
+-   IF there EXISTS a template that can accommodate
+    remaining nodes, instantiate using the template
+
+
+-   IF there ISN’T a template that can accommodate
+    remaining node,
+
+     -   If there exists a node that can be borrowed from
+         other pipeline and reinstantiate two pipelines
+
+     -   If nodes can’t be borrowed, merge with other
+         pipeline and reinstantiate.
+
+
+                                                            48
+Oobleck Evaluation
+
+
+
+
+                     49
+Overview
+Varuna : A resilient training framework based on automated parallel
+conﬁguration and checkpoints
+
+Bamboo : A resilient training framework based on
+redundant computation without full restart.
+
+Oobleck used 30 NVIDIA A40 GPUs with 40GB GPU memory each.
+The GPUs are connected to each other via a 200Gbps Mellanox
+ConnectX-6 InﬁniBand adaptor for communication.
+                                                                      50
+  Throughput Comparison in real-world environment
+
+Method : Simulates node failures following
+historical availability traces.
+
+Bamboo : Relatively stable throughput
+         Overall low throughput.
+         Out of memory issue on large model
+
+Varuna : Big checkpoint overhead in large model
+         Progress halts in high failure frequency
+
+Oobleck : Best performance in every scenario
+
+
+
+
+                                                    51
+Overhead Analysis
+Bamboo : Too much overhead due to
+         redundant computation
+
+
+Varuna : Big overhead in loading from
+         checkpoint. Bigger fallbacks due to the
+         starting from latest checkpoint
+
+
+Oobleck : Best performance in every scenario.
+          Lose one iteration instead of losing
+          all computation after the checkpoint
+
+
+
+
+                                                   52
+SuperBench (Optional Reading)
+
+
+
+
+                                53
+Background - Gray Failure
+Cloud AI training relies on hardware redundancy
+● Thousands of GPUs for weeks/months
+● Multiple components to prevent complete failures
+
+Gray failures: subtle performance degradation
+● Components partially functional but underperforming
+● Silently waste resources
+● Hard to detect
+                                                        54
+Motivation
+● Current approaches have limitations:
+   ○ Fault-tolerant systems (e.g., Oobleck) handle crashes
+     but may mask degraded nodes
+   ○ Verification systems (e.g., TrainVerify) ensure
+     correctness, not performance
+● Need: Proactive validation to detect gray failures
+
+
+                                                             55
+ SuperBench
+Selector : Selects nodes for benchmark based on
+             - How long since it has been tested                Node 1           Node 2           Node 3
+
+             - Incident Probability                          # incident : 3   # incident : 1   # incident: 0
+             - Validation time vs issue-related penalty
+
+                                                                Node 4           Node 5           Node 6
+Validator : Runs a benchmark on the selected node            # incident : 2   # incident : 4   # incident : 3
+             - If the benchmark result has low
+                 similarity with criteria, remove the node
+
+
+
+                                                                                                                56
+ SuperBench
+Selector : Selects nodes for benchmark based on
+            - How long it has been tested                       Node 1           Node 2           Node 3
+
+            - Incident Probability                           # incident : 3   # incident : 1   # incident: 0
+            - Validation time vs issue-related penalty
+
+                                                                Node 4           Node 5           Node 6
+Validator : Runs a benchmark on the selected node            # incident : 2   # incident : 4   # incident : 3
+             - If the benchmark result has low
+                 similarity with criteria, remove the node
+
+
+
+                                                                                                                57
+ SuperBench
+Selector : Selects nodes for benchmark based on
+             - How long it has been tested                   Node 1           Node 2           Node 3
+
+             - Incident Probability                       # incident : 3   # incident : 1   # incident: 0
+             - Validation time vs issue-related penalty
+
+                                                             Node 4           Node 5           Node 6
+Validator : Runs a benchmark on the selected node         # incident : 2   # incident : 4   # incident : 3
+             - If the benchmark result does not meet
+                criteria, remove the node
+
+
+
+                                                                                                             58
+ SuperBench
+Selector : Selects nodes for benchmark based on
+             - How long it has been tested                   Node 1           Node 2           Node 3
+
+             - Incident Probability                       # incident : 3   # incident : 1   # incident: 0
+             - Validation time vs issue-related penalty
+
+                                                             Node 4                            Node 6
+Validator : Runs a benchmark on the selected node         # incident : 2                    # incident : 3
+             - If the benchmark result does not meet
+                criteria, remove the node
+
+
+
+                                                                                                             59
+Conclusion + Thoughts
+
+
+
+
+                        60
+Differences
+Approach
+ ● TrainVerify: proactive veriﬁcation
+ ● Oobleck: reactive recovery
+
+Logical Equivalence
+ ● TrainVerify: explicitly veriﬁes execution graphs
+ ● Oobleck: assumes equivalence by construction
+
+Redundancy Tradeoffs
+ ● Oobleck: improves reliability
+ ● SuperBench: can obscure performance degradation (aka “gray-failure”)
+                                                                          61
+Integration Plan
+
+
+     SuperBench            Qualified
+                                           Oobleck              Execution
+                                                                                TrainVerify
+                            Nodes                                 Plans
+ ●    Benchmarks                       ●   Generates pipeline               ●    Veriﬁes execution
+      nodes                                templates                             plans
+ ●    Detects slow / bad               ●   Instantiates                     ●    Checks
+      nodes                                pipelines                             equivalence
+ ●    Characterizes                    ●   Reconﬁgures on                   ●    Eliminates parallel
+      capability                           failures                              bugs
+
+
+
+
+                                                                                                       62
+                                         TrainVerify
+                       Strengths                                                 Weaknesses
+
+✓     Works with full execution plans (no                     X    Narrow focus on parallelization issues
+      homogeneity assumptions)                                X    Not directly applicable to code-based
+        ○    Oobleck                                               parallelization (like MegatronLM)
+✓     Eliminates parallelization bugs that look                      ○    no explicit graphs or lineage
+      like numeric issues                                     X    Requires extensions for systems like
+        ○    e.g., missing AllReduce                               XLA auto-sharding
+✓     System-agnostic interface                                      ○    lineage lost during optimization
+        ○    SSA graph + lineage
+
+
+
+
+    TrainVerify excels at semantic correctness of distributed execution, but requires explicit graph structure.
+                                                                                                                  63
+                                          Oobleck
+                  Strengths                                                  Weaknesses
+
+✓   Pipeline template abstraction                          X    Assumes correctness by construction
+✓   Guaranteed fault-tolerance with no                     X    Assumes homogeneous nodes during
+    steady-state overhead                                       planning
+✓   Designed for real-world cluster behavior                      ○   same GPU type, compute capacity,
+                                                                      memory, and network
+
+
+
+
+     Oobleck prioritizes efficient, fault-tolerant execution under failures, but assumes correctness and
+                                            homogeneous resources.                                         64
+Directions of Future Research
+Automated Symbolic Reasoning (TrainVerify)
+● Automatic shape reduction
+● Operator rewrites for symbolic tensors
+● Leveraging autograd and program synthesis
+
+Heterogeneity-Aware Execution (Oobleck)
+● Performance under heterogeneous hardware
+● Capability-aware pipeline planning
+                                              65
+Q&A
+
+
+      66
+

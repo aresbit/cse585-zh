@@ -1,0 +1,396 @@
+Power and Energy Management
+
+              April 7th
+
+        EMILY CHEN AND MARIE YU
+What we’ll cover today:
+Kareus: Joint Reduction of Dynamic and Static Energy
+in Large Model Training
+
+TAPAS: Thermal- and Power-Aware Scheduling for LLM
+Inference in Cloud Platforms
+Motivation:
+Energy usage and thermal regulation have become one of the leading
+problems in the training and usage of large language models
+
+The training of GPT-3 was reported to have consumed 1.3 GWh
+
+LLM inference on a datacenter scale consumes even more energy after
+training, as it requires continuous energy usage
+ - Estimated to bump data center energy consumption to at least 9.1%
+    of total US energy demand by 2030
+ Overview
+                Kareus                                      TAPAS
+
+
+  Efficient energy management for LLM         Power and thermal management for
+                 training                         continued LLM inference
+ Largely concerned with what’s happening    Largely concerned with what’s happening
+            on the kernel level              on the data-center/warehouse scale
+Focused on optimizing energy and reducing    Focused on power usage and keeping
+             energy waste                        within thermal requirements
+Kareus: Joint Reduction of Dynamic
+and Static Energy in Large Model
+Training
+Problem
+● AI demand is increasing at an unprecedented rate,
+  and energy supply is not keeping pace
+● By 2035, nearly 10% of US electricity demand could
+  be from datacenters
+● Recent works in large model training optimization
+  focus on either static or dynamic energy
+  consumption, not both
+   ○ Dynamic energy: consumed by actual work
+   ○ Static energy: consumed at all times, regardless
+      of work
+Related Works: Perseus
+Perseus (Chung et al., SOSP '24): Reduce
+dynamic energy by scaling the frequency of
+computations off the critical path
+● Microbatches on critical path directly
+   determine how long training iteration will
+   take
+● Solution: Lower the GPU frequency for
+   microbatches not on the path
+● Caveat: Doesn’t reschdule kernels, which
+   reduces static energy by overlapping
+   computation and communication
+Related Works: Fine-grained kernel scheduling
+Static energy = static power x time
+Nanobatching: split a microbatch into two
+nanobatches → Reduce static energy by
+reducing iteration time
+● Creates opportunities to overlap
+    communication (AllReduce) and
+    computation kernels
+● Does not reduce dynamic energy: GPU
+    frequency unchanged, same amount of
+    matrix multiplications
+Naive solution: Nanobatching + Perseus?
+
+
+
+
+● Nanobatching + Perseus does reduce both static and dynamic energy compared to
+  baseline (Megatron-LM), but we can do better!
+Solution: Execution Schedules
+Kareus: Determine how execution schedules impact time and energy consumption
+● Execution schedules are defined as the combination of three factors:
+   1. Communication kernel launch timing: When to overlap communication kernels
+        with computation kernels
+   2. Number of SMs (Streaming multiprocessors) allocated to communication kernels
+        vs. computation kernels
+       a. Each SM is like a mini-processor — a NVIDIA A100 has 108 SMs
+   3. GPU Frequency: rate at which GPU processors complete cycles of operation
+       a. Dynamic Power = k × frequency³
+
+Optimizing execution schedules can cause up to a 3.29x variation in time/energy
+consumption, while total work stays the same
+Joint Optimization: SM Allocation
+Time and total energy consumption of execution
+schedules for one Transformer Attention layer
+forward pass
+ ● Varying SM allocation, constant GPU
+   frequency (1410 MHz)
+ ● Too few SMs allocated to communication
+   kernels→ idle GPU (a)
+ ● Too many SMs allocated for communication
+   kernels → compute interference (c)
+Communication Launch Timing + GPU Frequency
+● Launching communication at the same time
+  as Norm causes competition with Linear 1
+  for memory bandwidth → energy increases
+  to 7.22J (d)
+● Lowering GPU frequency alone is not
+  enough: execution time increases because
+  communication kernel takes SMs away from
+  Linear 1 (e)
+● Lowering GPU frequency also changes the
+  energy-optimal schedule (f)
+Introducing Kareus
+● Jointly optimizes all three factors: kernel
+  timing, SM allocation, and GPU frequency
+● Goal: Find the time-energy tradeoff frontier of
+  executing computation and communication
+  kernels of large model training
+   1. Partition overlap model → decompose
+      problem into tractable subproblems
+   2. Derive time-energy frontier for each
+      subproblem, then compose into global frontier
+Partitioned Overlap Execution Model
+● Problem: Solving global optimization problem is challenging due to large search space
+  (85,050 candidates × 13 sec each = 307 hours)
+● Instead, find repeating patterns in computation and communication sequences
+● Partitions = repeating, independently optimizable units
+   ○ One communication kernel + surrounding computation kernels with no data
+      dependencies
+● All partitions of the same type share the same configuration, making search tractable
+Multi-Objective Bayesian Optimization
+Goal: Find the Pareto frontier of time and energy for each partition — the set of
+schedules where you can't improve one without worsening the other
+
+Surrogate Model: XGBoost (gradient-boosted decision trees)
+● Trains two cheap models to predict time and energy respectively, without actually
+   running each configuration
+● Why XGBoost: scales linearly with data points, allowing fast retraining
+    ○ Tree structure handles discrete (SM count, frequency) and categorical (launch
+       timing) variables naturally
+● Each real measurement updates the model, making predictions progressively
+   more accurate
+Multi-pass candidate selection
+Expanding the frontier from all directions:
+● Total energy pass: targets configurations
+   that push the overall frontier outward
+● Dynamic energy pass: hunts for
+   lower-frequency configurations to reduce
+   computation energy
+● Static energy pass: hunts for faster
+   configurations to reduce idle time energy
+● Uncertainty (exploration) pass: explores
+   poorly understood regions to avoid missing
+   hidden good configurations
+Composing Frontiers
+With each partition’s time-energy frontier, Kareus composes microbatch-level
+and then iteration-level frontiers
+● Partition → Microbatch frontier: Kareus enumerates combinations of
+   partition execution schedules, sums their time and energy, and prunes
+   suboptimal combinations
+    ○ Enforce uniform GPU frequency across partitions in a microbatch
+       (switching frequencies too costly)
+● Microbatch → Iteration frontier: adopts Perseus’s iterative algorithm [15] to
+   construct the training iteration frontier from microbatch frontiers
+Results: End-to-end performance
+Tested on Llama 3.2 3B and Qwen 3 1.7B on 16
+NVIDIA A100 GPUs
+● Max-throughput: up to 14.9% time reduction
+    and 22.1% energy reduction vs. Megatron-LM
+    baseline
+● Frontier improvement vs. Perseus:
+    ○ Up to 28.3% energy reduction at the same
+       training time
+    ○ Up to 27.5% time reduction at the same
+       energy budget
+Results: Interesting Case Study
+Qwen 3 1.7B, TP8, sequence length 4K
+● Both baselines ran the critical-path microbatch at 1,410 MHz (max)
+● Kareus discovered that running at lower frequency (1,350 MHz) actually
+  achieved the fastest latency
+   ○ Nanobatching at max frequency raised instantaneous power, triggering GPU
+       throttling — causing frequency to fluctuate around 1,350 MHz but with
+       higher dynamic energy than just running steadily at 1,350 MHz
+● Illustrates Theorem 1: GPU frequency locked to the average frequency of a
+  dynamic frequency schedule consumes less total energy.
+Results: Large Scale Emulation
+● Real hardware limited to 16 GPUs → emulate to
+  verify Kareus at production scale
+● Emulated Llama 3.3 70B at up to 10,240 GPUs across
+  4 configurations varying number of microbatches (16,
+  32, 64, 128)
+   ○ Pipeline parallelism degree 10, tensor parallelism degree 8,
+     global batch size 2,048 → matching real Llama 3 training
+     configuration
+● Kareus achieves ~20% energy reduction vs.
+  Megatron-LM across all configurations
+● Up to 15.3% iso-time energy reduction and 19.1%
+  iso-energy time reduction vs. Perseus alone
+Results: Overhead and Ablation
+● MBO runs once before training begins and takes ~2 hours on average
+  ○ Negligible vs weeks taken to train Llama 3 (54 days)
+  ○ Of the 2 hours: 97% is thermally stable profiling, 3% is actual search algorithm
+● All four candidate passes are necessary:
+  ○ Random initialization alone lands on only 35% of final frontier candidates →
+       four targeted passes discover 65% of candidates
+  ○ Contribution breakdown of the 65%:
+        ■ Total energy pass: 25%
+        ■ Dynamic energy pass: 22%
+        ■ Static energy pass: 12%
+        ■ Uncertainty pass: 6%
+Conclusions
+Takeaways:                             Limitations:
+● SM allocation, kernel launch         ● Evaluated only on NVIDIA A100
+   timing, and GPU frequency are          GPUs; optimal schedules on newer
+   interdependent                         models like H100s may differ
+● Optimizing any subset in isolation   ● Current design assumes a fixed
+   leaves significant savings on the      pipeline schedule (1F1B) —
+   table                                  applicability to newer or more
+● Energy must become a first-class        dynamic scheduling strategies is an
+   design constraint alongside speed      open question
+   and accuracy
+TAPAS: Thermal- and Power-Aware
+Scheduling for LLM Inference in
+Cloud Platforms
+Motivation
+Today, use cases for LLM inference are becoming ubiquitous
+ - Chatbots
+ - Agentic AI
+ - Use cases: programming, healthcare, education, e.t.c.
+
+The demand means that LLM inference needs cloud infrastructure to
+serve it!
+Problem
+Thermal and power management for traditional datacenters has been
+extensively studied.
+
+However, datacenters serving LLM inference have unique characteristics
+that make traditional datacenter designs sub optimal.
+
+LLM inference becomes expensive!
+
+
+Datacenter workload and topology that TAPAS will be studying:
+ - 50/50 IaaS (Infrastructure as a Service) and SaaS (Software as a
+   Service)
+Related works
+Datacenter cooling                     Thermal-aware scheduling                  Datacenter power
+management                                                                       management
+                                       RT-TAS: thermally-balanced task-to-core
+                                       assignment                                Flex: safely oversubscribes reserved power
+CoolProvision: optimizes
+under-provisioned cooling              PTDS: optimizes VM-to-host scheduling,
+ - warm water, immersion-cooling,                                                SmartOClock: distributes power budgets
+                                       prevent hotspots and reduce cooling       efficiently through power predictions for
+     free-cooling                      energy.                                   workload-aware over-clocking.
+
+LLM serving                                                                      SmoothOperator: spreads services with
+                                                                                 synchronous power patterns evenly to
+POLCA: power oversubscription framework                                          reduce peak power draw
+
+𝜇-Serve enables power-aware LLM serving
+through model parallelism and predictive
+request scheduling.
+
+ -   KV Cache management
+ -   continuous batching
+Challenges: Cooling
+AHU: air handling units
+
+Things to consider:
+ - provisioning
+ - failures
+ - outside temperature (cooling technologies
+   use outside air when it is cold)
+ - datacenter layout
+ - datacenter load
+ - GPU heterogeneity
+ - airflow
+Challenges: Power
+Automatic Transmission Switch (ATS) → Uninterruptible Power Supplies (UPS) → Power
+Distribution Unit (PDU) pairs
+
+Things to consider:
+ - provisioning
+ - failures
+ - server power correlated with
+   GPU load
+ - power imbalance among rows
+Insights into GPU workloads
+VMs are typically long lived
+
+Predictable load - row power prediction using past history
+has less than 10% error for most row hours
+
+Traditional VM allocation rules are thermal/power
+agnostic however…
+ - SaaS workloads are flexible and can be request routed
+    based on thermal/power conditions
+Configurable parameters
+Temperature varies based on model
+configuration/parameters
+
+Insight: this can be leveraged to manage
+temperature and power, while trying to not
+decrease result quality
+Solution: TAPAS
+The authors:
+ - study the unique characteristics of datacenters with GPUs, serving
+   primarily LLM inference workloads
+ - propose TAPAS, a thermal and power aware scheduler that works
+   within these cloud datacenters
+Solution: TAPAS
+TAPAS:
+ - places GPU VMs in a thermal-aware/power-aware manner (inferred on historical data)
+ - routes requests based on load, thermal, and power capacity
+ - reconfigures SaaS to restore temperature and power usage to safe levels
+TAPAS Architecture
+Workload placement
+Workload placement                                New
+                                                        VM Allocator
+                                                  VMs
+Filter out rows that would exceed limits if VM
+placed
+
+Place IaaS VMs in cooler servers                          Row
+Balance IaaS and SaaS workloads                           IaaS
+
+Migration: VM migration if mispredictions occur
+(currently unsupported)                                   SaaS
+
+                                                          Idle
+Request routing
+Request routing                                                 SaaS Frontend
+                                                     Requests
+Calculates total airflow demand for VMs per aisle,              (Load balancer)
+prevents routing to VMs that could trigger airflow
+violation
+                                                       Row 1            Row 2
+Assess whether routing requests to
+VM per row will go over the power limit                 Idle            IaaS
+
+Tracks load per server and avoids routing
+                                                       SaaS             SaaS
+requests to VMs that could overheat
+                                                        Idle             Idle
+Instance configuration
+Instance configuration
+Calculate max airflow, GPU temperature, and
+server power
+
+Leverages power profiles to determine what
+configurations to change without impact on
+quality
+
+Profiling only done when new model is
+registered w/ TAPAS
+Implementation
+Offline profiling phase          Allocators/Schedulers
+
+Models:                          rule based VM allocator
+- datacenter layout
+- inlet temp of each server      uses a thermal and power aware load balancer, filter
+- temp of each GPU               out VMs that could cause violations
+- server fan airflow              - maximize cache reuse and reduce energy
+- server power load
+                                 uses an instance configurator to find optimal model
+Profiles LLM configurations as   configs depending on temp and power
+they get registered
+
+Weekly refinement
+Evaluation
+Baseline -> thermal and power-oblivious, traditional VM placement and request routing,
+no LLM configuration
+
+Use a cluster to emulate two rows of 80 A100 servers (50/50 IaaS and SaaS mix)
+
+Built a simulator to model a real datacenter with factors we previously described,
+replicating the load of IaaS VMs and SaaS requests
+ - Used cooling regression models
+ - Uses historical power readings for IaaS
+Results
+Results
+Results
+Takeaways
+Power and energy is a crucial issue in the training and usage of generative AI models!
+
+Both works refine scheduling to maximize energy efficiency and GPU usage.
+
+Kareus:                                       TAPAS:
+
+SM allocation, kernel launch timing, and      Paying attention to temperature and power
+GPU frequency are interdependent and          gives efficiency and performance gains
+must be jointly optimized
+                                              Can’t make traditional assumptions on GPU
+To optimize: decompose the problem and        intensive workloads - dependent on GPU
+use multi-objective Bayesian optimization     manufacture, workload, configuration, e.t.c
+to search it efficiently
+Questions
+

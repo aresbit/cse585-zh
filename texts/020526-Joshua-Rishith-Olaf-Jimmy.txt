@@ -1,0 +1,326 @@
+AREAL , DeepSeek Papers:
+RL Case Study +
+Optimizations
+
+              02/05/2026
+              Joshua Hsueh, Olaf Dsouza,
+              Rishith Seelam, Jimmy Dai
+                                           1
+RL Background
+
+
+
+
+                2
+RL Background
+
+
+
+
+                3
+     PPO
+
+● Problems with Actor-Critic
+   ○ Policy collapses if critic invalid, training explodes, probs change lots
+   ○ Small steps lead to slow learning
+   ○ Big steps lead to unstable updates
+● Instead of evaluating an action, compare likelihood of action between new
+  and old policy
+● Ratio of how much to update: π_new(a_t | s_t) / π_old(a_t | s_t)
+● Clips the ratio
+                                                                                4
+     GRPO
+
+●   Eliminate the need for the critic (expensive and complicated)
+●   Sample a bunch of outputs
+●   Estimate advantage based on how good the output is compared to the rest
+●   Update based on this advantage
+
+
+
+
+                                                                              5
+6
+DeepSeek-R1: Incentivizing
+Reasoning Capability in LLMs via
+Reinforcement Learning
+
+
+
+
+                                   7
+     Reasoning Problems
+
+● Prior Work: Chain of Thought (CoT)
+  supervised learning
+   ○ Requires many human annotations
+   ○ Step by step reasoning processes
+   ○ Limited by human reasoning
+   ○ Very expensive
+   ○ Supervised Fine Tuning (SFT)
+      imitates
+                                        8
+    DeepSeek R1 Solution
+
+● Reinforcement Learning (RL)
+   ○ Optimizes for correctness (accuracy of answer + format)
+   ○ No need for human labels
+   ○ Avoid reward hacking
+   ○ Reasoning follows…
+● SFT to format and follow instruction
+● Distillation to smaller models
+● Result: LLM with reasoning capability
+● Impressed many without needing as much!                      9
+     Reasoning Not Enough
+
+●   Initial reward is only accuracy + format
+●   Just RL leads to reasoning not human comprehensible
+●   Lots of language mixing because base model uses Chinese and English
+●   SFT to format and follow instructions
+●   Need to translate reasoning into human readable language
+
+
+
+                                                                          10
+11
+RL Stage 0: Reasoning Emergence
+
+      ●   Start: DeepSeek V3 Base
+      ●   RL(GRPO) on reasoning prompts only
+      ●   Reward Signals: Correctness + Format
+      ●   No SFT/Reward model or human CoT examples
+      ●   Results: Emergent (+ messy) CoT with self-verification
+
+
+
+                                                                   12
+RL Stage 1: Reasoning Stabilization
+
+        ●   Small amount of CoT Data added(clean + readable)
+        ●   SFT improves readability not reasoning strategy
+        ●   RL(GRPO) continues on reasoning prompts
+        ●   Add Reward to ensure language consistency
+        ●   Small Drop in reasoning performance -> Readability +
+            Stability
+
+
+                                                                   13
+RL Stage 2: User Alignment
+
+      ●   SFT on both reasoning/non reasoning data
+      ●   Distills strong reasoning into training examples
+      ●   Final RL stage with diverse prompts
+      ●   Rewards: Rule based + helpfulness and safety
+      ●   End Result: Reasoning + follows instructions
+
+
+
+                                                             14
+15
+16
+Reasoning in Practice
+
+
+
+
+                        17
+     Summary
+
+● Reinforcement Learning: efficient and powerful way for LLM reasoning
+● Balance SFT + RL stages to output human readable reasoning
+   ○ SFT for readability and instruction-following
+   ○ RL for reasoning and then later human preferences
+● Relies on a reliable verifier and sufficient computation for RL
+
+RL is becoming more important for LLMs
+
+                                                                         18
+    Limitations
+●   Structured Output and Tool Use
+●   Token Eﬃciency (excessive reasoning, overthinking)
+●   Few-shot Prompting Degrades Performance
+●   Limited Improvement in SWE Tasks (Long Eval times)
+●   Deﬁning Rewards for Problems
+●   Training Eﬃciency of Synchronous RL
+
+                                                         19
+ Training Efficiency of Synchronous RL
+● Micro batches have hugely different generation times
+● Synchronous: Need outputs from a given iteration
+  before update step
+● Imbalanced batch costs -> Signiﬁcant idle GPU time
+   ○ (Similar problem as WLB-LLM)
+● Reasoning tokens scale with problem complexity, not
+  input size
+                                                         20
+AREAL: A Large-Scale Asynchronous
+Reinforcement Learning System for
+Language Reasoning
+
+
+
+
+                                    21
+Inefficiency From Non-Uniform Decoding
+Length:
+
+
+
+
+                                         22
+Poor Scalability in Synchronous RL
+
+● More GPUs -> Smaller Batches -> Worse
+  Performance
+● Small batches fail to saturate SMs
+● I/O bound rather than compute bound
+
+
+                                          23
+AReaL: Fully Asynchronous RL Training Framework
+● Interruptible Rollout Worker
+   ○   Generates Response
+   ○   Updates Weights (interrupts generation tasks)
+● Reward Service
+   ○   Evaluates accuracy
+● Trainer Workers
+   ○   Perform PPO Updates
+● Rollout Controller
+   ○   Orchestration
+
+
+                                                       24
+Interruptible Generation
+● Nodes immediately start the next batch’s
+  generation task
+● Weights are updated only on interrupts
+● Generation is resumed with the updated weights
+● KV-Cache recompute cost when resuming
+  mid-batch
+
+                                                   25
+26
+27
+Challenges
+● Stale training data
+  ○ Inconsistency leads to degraded performance
+● Batch may contain data from multiple policy
+  version, violating PPO expectations
+● Even individual segments may have tokens from
+  multiple policies
+
+                                                  28
+Staleness-Aware Training
+● Deﬁne a maximum permitted staleness (𝜂) for
+  each training batch
+● Implemented as a rate limiter by dynamically
+  controlling throughput to generation server
+
+
+
+
+                                                 29
+Decoupled PPO Objective
+● Standard PPO assumes one “old” policy
+   ○   AReaL breaks this due to asynchronous nature
+
+
+
+
+● Must redeﬁne policy notions in order to prevent
+  bias towards older policies
+                                                      30
+Decoupled PPO Objective
+● Disentangle policy into behavior and proximal
+  policies
+                     𝛑behav   Policy (or policies*) used to generate trajectory
+
+
+
+                     𝛑prox    Recent “trusted” policy used as a regularization anchor
+
+
+
+                      𝛑𝜃      Global policy
+
+
+
+*Inconsistent policy versions across a trajectory proven to maintain equivalence to a single
+                                     behavioral policy                                         31
+Decoupled PPO Objective
+● Use proximal policy for regularization to prevent
+  bias towards stale versions during policy updates
+
+
+
+
+                                                      32
+Experiment Results
+
+
+
+
+                     33
+34
+35
+36
+37
+38
+Limitations
+● Bounded staleness as a hyperparameter
+   ○   Impact of staleness can be system dependent and tuning the hyperparameter
+       may be non-trivial
+● Increased system complexity
+   ○   High traffic between new system components
+   ○   Could result in scalability issues
+● Not necessarily extendable to other RL paradigms
+   ○   Only focuses on PPO-based optimization
+
+
+
+                                                                                   39
+Optional Reading:
+HybridFlow
+
+
+                    40
+     HybridFlow
+● Identifies RLHF as a complex, multi-model workflow
+● Proposes a hybrid programming model, splitting workflow control into two
+  controllers
+    ○   Centralize control between models, decentralize execution within models
+    ○   Single Controller (Workflow level)
+         ■ Orchestrates the RLHF dataflow, data movement & resharding, etc.
+    ○   Multi-Controller Execution (Model level)
+         ■ Utilizes inter-model parallelism techniques (DP, TP, CP, PP)
+
+
+                                                                                  41
+Future Research
+● Combine HybridFlow and AReaL together
+   ○   HybridFlow controls more macro-level orchestration and AReaL controls more
+       fine grained generation and training scheduling
+   ○   Obvious issues with the conflicting synchronous semantics upheld by the
+       HybridFlow workflow and asynchronous nature of AReaL
+● Asynchronous training for other RL paradigms
+  (e.g. GRPO)
+● Improve token eﬃciency by incorporating
+  reasoning length into the reward function
+                                                                                    42
+   Conclusion
+● Deepseek found that RL is a powerful post-training tool
+  to promote model reasoning, tackle challenging problem
+  sets
+● Synchronous RL poses throughput concerns
+● AReaL introduces an asynchronous mechanism to
+  support throughput while maintaining model quality
+
+                                                            43
+Thank You!
+Questions?
+
+
+
+
+             44
+

@@ -1,0 +1,675 @@
+Serving of LLM-Based
+Applications: Parrot & Pie
+Tejas Maire, Ajay Kumar, Allison Okimoto, Jamal Hassunizadeh
+
+
+
+
+                                                               1
+Parrot: Efficient Serving of
+LLM-based Applications with
+Semantic Variable
+
+
+                               2
+Background
+
+
+
+
+             3
+AI Agents
+●   Large language models (LLMs) have
+    demonstrated a remarkable language
+    understanding capability
+●   Enables a shift in application
+    development to incorporate AI agents
+●   AI agents or co-pilots, communicate with
+    LLM services via natural language to
+    accomplish a task collaboratively
+
+
+                                               4
+LLM Services
+                      Application
+                                                       Most LLM services are
+                                                       provisioned as a
+                                     Generated
+Completion(Prompt)                                     conditional generation
+                                     Text
+                                                       service via a text
+                                                       completion API.
+                     LLM Service
+                                       Request Queue
+
+                      Scheduler
+
+
+LLM Inference        LLM Inference    LLM Inference
+   Engine               Engine           Engine
+LLM-Based Applications
+Problems
+
+
+
+
+           7
+Overhead of Consecutive Requests
+●   LLM applications frequently make multiple LLM calls to complete a single task
+     ○   Output of the previous request may be the direct input of the next one
+●   Existing LLM services serve each request independently without considering the
+    dependency among such requests (no application-level knowledge)
+
+
+
+
+                 Significant portion of the latency of   Heavy network latency (2 round-trips)
+                 LLM API call originates outside the     Extra queuing delays
+                 LLM engine.
+Misaligned Scheduling Objectives
+●   LLM services treat every request as independent, so they optimize per-request latency
+     ○   Limit the number of concurrent requests running on each LLM engine to control the
+         latency of requests (less throughput/lower batch-size)
+●   LLM-based applications optimize for end-to-end latency -> Mismatched Objectives!
+●   Challenge of managing diverse LLM requests with varying performance objectives
+Redundant Computations
+●   LLM-based applications exhibit high redundancy in prompts
+●   This redundancy utilizes GPU memory bandwidth and is computed multiple times
+     ○   Optimizations in LLM engines to avoid redundant GPU memory of shared prompt exist!
+     ○   The request scheduler must be “smart enough” to group prompt-sharing requests
+         together on the same engine to take advantage of these engine-level optimizations
+Solution
+
+
+
+
+           11
+Parrot Design
+●   Introduce Semantic Variable to enable semantic understanding
+●   Parrot Manager
+     ○   Receives LLM requests
+     ○   Derives the application-level
+         knowledge/relationships between requests
+     ○   Optimizes end-to-end performance of
+         application
+     ○   Schedule requests to LLM Engine
+          ■   GPU server (or group) in the cluster
+              that can serve LLM requests
+              independently
+Semantic Variable
+●   Implement LLM request as an async Semantic
+    Function
+●   Semantic Variable is a placeholder in a prompt that
+    represents either an input or output variable of a
+                                                                                              triggers
+    Semantic Function                                                                         submit
+                                                                                              API to
+     ○    preserves the prompt structure for further                                          submit an
+          inter-request analysis                                                              LLM
+                                                                                              request
+●   Orchestration functions connect multiple semantic
+    functions
+
+                                                          get API fetches value of semantic variable,
+                                                          with annotation of performance criteria
+      Example
+                                                                          Multi-Agent Application
+                                                                                 WriteSnakeGame()
+
+
+                                                         code future                        test future              code value            test value
+
+
+
+                                    submit                             submit
+                                    Semantic Function                  Semantic Function
+                                    WritePythonCode                    WriteTestCode
+                                    Semantic Variables                 Semantic Variables
+                                    task, code                         task, code, test               get                  get
+                                                                                                      Semantic Variables   Semantic Variables
+                                                                                                      code                 test
+                                                                                                      perf=latency         perf=latency
+
+
+
+
+                                                         Inter-Request Analysis                                 Performance Objective
+                                                                                                                      Deduction
+Executor fires scheduled requests
+                                                                                  Parrot Manager
+to their assigned LLM Engine!
+                                                         Sharing Prompt Preﬁx                                  App-Centric Scheduling
+ Inter-Request Analysis
+1.   DAG-Based Analysis: Maintains a DAG         2. Prompt structure-based analysis: extracting
+     for each user’s session                        hash values of an LLM request (PrefixHash)
+      ○   creates DAG by linking edges with            ○   used to detect commonality (shared
+          Semantic Variables it refers through             prompts) across multiple requests
+          placeholders in the prompts.
+      ○   analyze dependencies of LLM
+          Requests (GetProducer/Consumer)
+      ○   scheduling preference by analyzing
+          the DAG and the performance
+          objective
+    Performance Objective Deduction
+●   Performance Objective Deduction: deduce the application-level performance criteria to
+    optimize the end-to-end performance of applications thru Semantic Variable annotations
+
+
+        Latency-sensitive applications:
+        reduce the completion time of
+        the entire DAG of requests
+
+
+
+
+                              -   Parrot will traverse the DAG in reverse
+                                  topological order and mark requests as
+                                  latency-sensitive.
+                              -   Create task groups that represent Parallel LLM
+                                  requests and attempt to maximize throughput to
+                                  reduce end-to-end latency
+    Sharing Prompt Prefix
+●   Sharing Prompt Prefix by mapping a prefix of tokens to a list of requests
+     ○   LLM engine creates context, like KV cache, to store state of the model execution for a request
+     ○   Parrot searches PrefixHash of a request’s prompt in its Key-Value store to route
+         prompt-sharing requests to same engine to utilize existing context
+
+
+                                                                    Parrot Key-Value Store
+
+                                                             Key (PreﬁxHash)                 Value (Requests)
+
+
+
+
+                                                Additional Entries for
+    Application-Centric Scheduling
+●   Scheduler matches LLM requests to                                                        find existing
+                                                                                             prompt-sharing
+    LLM engines                                                                              requests and engine
+                                                                                             contexts
+●   Goal: meet the performance goals of
+    LLM applications while optimizing                                                      allocate the entire
+                                                                                           task group
+                                                                                           together
+    GPU cluster utilization
+                                                                                              assign common
+●   Scheduling Principles:                                                                    prefix requests/
+                                                                                              contexts to same
+     ○    group LLM requests with similar                                                     LLM engine
+
+          performance requirements
+                                                                           schedule
+                                                                           independently
+     ○    maximize opportunities for
+          sharing across requests
+                                            Schedules app requests together to prevent interleaving!
+    Graph-based Executor
+●   Serving Dependent Requests efficiently through a graph-based executor
+     ○   executor polls continuously and fires request the instant its dependencies are resolved
+     ○   message queues per Semantic Variable pass outputs directly to the next request ->
+         removes need for client round-trips
+     ○   moves the orchestration logic from the client into the LLM service itself
+
+                                                                                     code message queue
+
+
+
+
+                                              Graph-Based                                    Assigned
+                                                Executor                                    LLM Engine
+
+
+
+                         Polls continuously
+                                                                       Sent to Application (get)
+Comparison
+
+
+
+
+        Heavy network latency (2 round-trips)   Less back-and-forth (1 round-trip)
+        Extra queuing delays                    No queuing delay (auto fire request)
+                                                Less inference time (reuse existing
+                                                LLM engine context)
+
+   Parrot optimizes for the end-to-end performance of LLM applications!
+    Parrot Implementation
+●   Parrot Front-end: provides the abstraction/APIs of Semantic Variable and Semantic Function
+●   Kernel Optimization
+     ○   Problem: vLLM’s GPU kernel excessively reloads shared prefix tokens from global to shared
+         memory, impeding attention score computations
+     ○   Solution: developed novel GPU kernel and integrated PagedAttention and FlashAttention
+         to accelerate attention decoding computation involving shared prefixes.
+●   Universal Engine Abstraction: minimal capability required to integrate Parrot w/ LLM engines
+Differences from Related Work
+
+
+
+
+                                22
+                                       Existing Systems                         Parrot
+Deep Learning Model Serving        ●    Serve general deep learning   ●   Models LLM applications as
+Systems (Clipper, TensorFlow            models                            DAGs of requests using
+Serving, Clockwork, REEF,          ●    Don’t consider the unique         Semantic Variables and
+AlpaServe, Orca (iteration-level        requirements of large             exploits the commonality of
+batching / continuous batching),        language models                   different requests
+vLLM (PagedAttention for           ●    Treat requests                ●   Performs inter-request
+memory efficiency))                     independently                     analysis and detects
+                                                                          dependencies between
+                                                                          requests
+
+LLM Orchestration Frameworks       ●    Build workflows and send      ●   Exposes workflow structure
+(LangChain, Semantic Kernel,            requests to LLM APIs              to the LLM serving system
+PromptFlow, LlamaIndex)            ●    Prompt structure is lost      ●   Uses semantic variables
+                                        before execution
+Strengths, Weaknesses, and
+Future Work
+
+
+
+                             24
+        Significant End-to-End Latency Reduction
+
+
+
+
+*1.38× faster than vLLM and 1.88× faster than   *2.38× lower latency when background LLM requests
+HuggingFace*                                    introduce queuing delays*
+Higher Throughput for Map-Reduce Workloads
+
+
+
+
+               *2.37× speedup over baseline systems*
+Efficient Prompt Prefix Sharing
+
+
+
+
+     *1.8×-2.4× speedup compared to systems without
+     prompt sharing. 1.1×-1.7× faster than vLLM with static
+     prefix sharing due to improved GPU kernel
+     optimization*
+Strong Performance for Multi-Agent LLM Applications
+
+
+
+
+                *11.7× speedup over latency-centric baseline systems*
+                           Weaknesses
+●   Limited support for dynamic workflows and control flow
+●   Native functions must run on the client side, not inside the LLM service
+●   Assumes workflows can be represented as a predefined DAG of requests
+●   Does not yet handle advanced scheduling challenges such as fairness,
+    failures, or heterogeneous clusters
+                 Directions for Future Work
+●   Support dynamic control flow (e.g. conditional branches and loops) and
+    enable server-side execution of native functions
+●   Explore speculative execution for dynamic application branches
+●   Extend inter-request analysis to support fair scheduling, failure handling,
+    and heterogeneous clusters
+●   Improve integration with LLM orchestration frameworks
+Pie: A Programmable Serving
+System for Emerging LLM
+Applications
+
+
+                              31
+Background
+
+
+
+
+             32
+The Modern LLM
+●   Large language model (LLM) usages are evolving far
+    beyond simple text completion and must support
+    increasingly common agentic workflows
+●   Require sophisticated strategies to execute LLM
+    application logic ranging from token to workflow level
+     ○   Handle real-time audio and visual user events
+     ○   External tool integration
+     ○   Code execution environment integration
+●   Parrot makes progress toward this, but important
+    challenges remain                                        33
+Problems
+
+
+
+
+           34
+                Requirements Identified
+    R1                                                  R2                                                  R3
+
+Application-Speciﬁc KV-Cache                        Customizable Generation                             Integrated Computation and I/O
+Control                                             Processes
+Workflows need fine-grained control over KV cache   Decoding methods, sampling strategies, and safety   Agentic workflows need tight coupling of
+management:                                         grounding need direct control over the generation   operations:
+•        Customizing allocation                     pipeline.                                           •        Token generation
+•        Eviction policies                                                                              •        Arbitrary computation
+                                                    •        Token prediction loop
+•        Reuse strategies                                                                               •        I/O operations
+                                                    •        Sampling loop
+Based on app-specific logic, not system-wide                                                            Without prohibitive latency or complex
+heuristics                                          Per-request or even per-step basis                  orchestration
+
+
+
+
+                                                                                                                                                   35
+Limitations of Existing LLM
+Serving Systems
+ ●   Implicit KV cache management → (fails R1)
+                                           R1
+
+
+ ●   Inflexible decoding process → (fails R2)
+                                          R2
+
+
+ ●   Poor workflow integration → (fails R3)
+                                        R3
+
+
+
+                                                     Diagram of Existing LLM Serving System Architecture
+
+
+
+
+Root Cause: Monolithic Token Generation Loop (See Diagram)
+Solution
+
+
+
+
+           37
+PIE: Architectural Shifts
+ Dismantles the monolithic decoding loop
+      into fine-grained procedures
+                                           Handlers
+
+
+
+
+     Delegates end-to-end control to
+        user-provided programs
+                                           Inferlets
+Three-Layer Architecture
+   Application Layer
+                                                                       Inferlet Lifecycle Manager
+                                                                                   (ILM)
+         Inferlet            Inferlet           Inferlet
+
+
+
+   Control Layer                                                                     command
+                                                                              …      queues
+          Event Dispatcher                  Controller
+                                                                           Batch Scheduler
+
+
+   Inference Layer
+
+       API Handler            API Handler                API Handler            API Handler
+
+
+                                                                                                    39
+                                                                                                                                  → R1 (KV / control): fine-grained control
+
+              Example Walkthrough                                                                                                 via handlers
+                                                                                                                                  → R2 (custom workflows): Different
+                                                                                                                                  inferlets = different generation strategies
+                                                                                                                                  → R3 (I/O integration): Yelp API call is
+                                                                                                                                  inside the workflow
+                                                                              LLM App
+                                                      Receive user audio query: “Find a good Italian restaurant nearby”
+Users:
+
+
+LLM Serving                                                                    Inferlets
+                   Inferlets                                                                                                       Inferlets
+System:                                                                 (Transcribe) → Generate →
+               Other Generation Logic                                                                                          Other Generation Logic
+                                                                         Yelp API Call → Generate
+
+
+
+
+                                                                          Control Layer
+                                                                          Scheduling + Batching
+
+
+                                  Batched API Calls                                     Batched API Calls                            Batched API Calls
+
+                          Handler                                                                                             Handler
+                                                                                Handler
+                        API / Model Ops                                                                                     API / Model Ops
+                                                                              getRestaurants()
+                      (Forward, KV Cache)                                                                                 (Forward, KV Cache)
+   Application Layer
+Application Layer
+                                                                            Inferlet Lifecycle Manager
+                                                                                        (ILM)
+       Inferlet              Inferlet                Inferlet
+
+
+
+
+   ●   Executes users programs in a runtime that provides isolation between them
+
+   ●   Uses WebAssembly to sandbox instances
+
+   ●   Supports up to 1,000 concurrent instances
+    Inferlets
+               Inferlet = user-defined program controlling inference
+         Application Layer
+                                                                        Inferlet Lifecycle Manager
+                                                                                    (ILM)
+                 Inferlet           Inferlet          Inferlet
+
+
+
+●    Any language compiling to WebAssembly (Rust, C++, Python)
+
+●    Orchestrates generation by issuing API calls to Pie’s handlers
+
+●    Manage resources explicitly, customize sequence with handlers, integrate computation and I/O
+
+●    Inferlet Lifecycle Manager manages creation, destruction, & communication of inferlets
+
+●    Users submit Wasm binaries and interact with running programs via send/receive APIs
+          Inferlet Programming Model
+                      Pie has 42 APIs spread across three stages (organized into Traits):
+
+                  Embed                                               Forward                                            Sample
+Functions Examples:                                 Function Examples:                                Function Examples:
+embed_txt embed_img                                 forward(ikv, iemb, okv, oemb, mask)               get_next_dist
+tokenize detokenize                                 forward_with_adapter                              get_vocabs
+
+What it does: Prepares input embeddings from        What it does: Computes output embeddings from     What it does: Allows user to implement any
+raw data (images and text)                          input embeddings, potentially utilizing the KV    sampling their application needs
+Why it matters: Handles multimodal inputs;          cacheit matters: Explicit mask enables beam
+                                                    Why                                               Why it matters: Inferlet controls sampling:
+tokenize/detokenize give full text control          search, attention sink, windowed attention — no   custom schemes, watermarking, safety filters
+                                                    system changes
+
+        Resources - explicitly allocated and freed by inferlet:
+           ●     Embed - a sequence of token embeddings, allocated per-token
+           ●     KvPage - a chunk of KV cache, following PagedAttention (8-32 tokens per page)
+    Control Layer
+             Control Layer                                                           command
+                                                                              …      queues
+                     Event Dispatcher              Controller
+                                                                            Batch Scheduler
+
+
+●   Controller - handles API calls from concurrent inferlets
+      ○   Handle non-GPU API calls, immediately
+      ○   Managing allocation and virtual address mappings of Embed and KvPage resource (FCFS policy)
+      ○   Sends GPU-bound calls to batch scheduler
+●   Command Queue - logical sequence of API calls issued by an inferlet
+●   Batch Scheduler - batches GPU-bound API calls before sending to inference layer
+●   Event Dispatcher - receives and broadcasts results from the inference layer back to the inferlets
+              Control Layer - Batching
+                                         ●   Two batching strategies:
+
+             Cmd queue 1                       ○    Vertical Batching: consecutive same-type calls
+                           Cmd queue 2
+                                                    within one queue, batched if non-conflicting on KV
+precedence
+
+
+
+
+             embed_txt       forward                pages
+                                               ○    Horizontal Batching: same-type calls across
+               forward       forward                different queues
+                                         ●   Dispatch policy: work-conserving, batch starts immediately
+                                             when GPU is idle
+                                         ●   Within a batch: higher-priority queues go first, oldest
+                                             pending call wins across API types
+    Inference Layer
+             Inference Layer
+
+                  API Handler           API Handler           API Handler          API Handler
+
+
+
+●   GPU execution backend
+
+●   Receives batched API calls from the control layer via ZeroMQ IPC
+
+●   Specialized handlers execute each operation type on the GPU (PyTorch + FlashInfer)
+
+●   Results sent back to the control layer’s Event Dispatcher, routed to the right inferlets
+
+●   Physical Embed and KvPage memory lives here, all management on Control layer
+
+●   Native C++/CUDA implementation achieves 10-30% lower latency vs. Python version
+Putting It Together
+   Application Layer
+                                                                       Inferlet Lifecycle Manager
+                                                                                   (ILM)
+         Inferlet            Inferlet           Inferlet
+
+
+
+   Control Layer                                                                     command
+                                                                              …      queues
+          Event Dispatcher                  Controller
+                                                                           Batch Scheduler
+
+
+   Inference Layer
+
+       API Handler            API Handler                API Handler            API Handler
+Differences from Related Work
+
+
+
+
+                                48
+Other Serving Systems vs Pie
+                      Differences from Related Work
+                                            R1                   R2                      R3
+                      System                                                                                                                 Key Distinction
+                                         KV Cache             Generation                I/O
+
+SGLang / Parrot
+                                                                                              Introduce programmatic control constructs. Fork/join/gen (SGLang) and semantic variables (Parrot) partially
+Application-aware serving                    ~                    ~                     ✗     address R1/R2 — but both remain fundamentally monolithic. No direct KV page control, no inline I/O.★
+
+
+LMQL / AICI / Guidance                                                                        Control generation through grammars and constraints within standard decoding loop. Can’t change how
+Constrained decoding                        ✗                     ~                     ✗     generation is performed. Pie extends this to control the full inference process: tokenization, attention, KV
+                                                                                              cache, sampling, and I/O.
+
+
+LangChain / DSPy / AutoGen
+                                                                                              Operate entirely above the serving layer with no access to inference internals. Complementary to Pie: these
+Orchestration frameworks                    ✗                    ✗                      ✗     frameworks can use Pie as a backend and inherit its performance and I/O integration.
+
+
+ Pie
+                                                                                              Full control over embedding, attention, KV cache, sampling, and I/O — as user-provided programs, without
+ Inferlets, fine-grained handlers           ✓                    ✓                      ✓     modifying the serving system. The only system that addresses all three requirements.
+
+
+Legend:       ✓ Fully addressed     ~   Partially addressed           ✗ Not addressed                                                                                      ★ Parrot discussed in depth in joint section
+Strengths and Weaknesses
+
+
+
+
+                           51
+Strengths of Pie
+●   Generality - many techniques implemented as inferlets
+     ○    Flexible serving model
+     ○    Supports modern LLM workloads
+     ○    Fine-grained control
+●   Performance on complex workloads - 1.1-2.4x lower
+    latency, 1.3-3.4x higher throughput on agentic and
+    reasoning tasks vs. baselines
+●   Low standard-task overhead - only 2-12% latency
+    increase, shrinks on bigger 8B models
+●   Extensibility - Trait-based API means new capabilities just
+    add a Trait, existing inferlets unchanged
+Weaknesses of Pie
+●   Programming complexity
+     ○   42 APIs
+     ○   users have to program their inferlets, memory has to be explicitly managed
+     ○   Support library helps
+●   Centralized control layer - single
+●   Narrow Evaluation - no multi-GPU, no other model architectures
+●   Security Surface - inferlets can make HTTP calls and access raw token distributions,
+    risks include DoS, side-channel leakage, model extraction
+●   Resource Contention Policy - FCFS termination
+Directions for Future Work
+●   Distributed Pie
+     ○   Add distributed scaling across multiple GPU nodes
+     ○   Needs KV-locality-aware scheduling, distributed cache placement, fault tolerance
+●   Higher-level abstractions
+     ○   Compiler that generates efficient inferlets from workflows to bridge programming
+         usability gap
+●   Improving Security
+●   Resource Contention Policies - Authors call out per-inferlet quotas, priority-aware
+    preemption, CPU-GPU KV swapping
+Parrot vs. Pie
+
+
+
+
+                 55
+    Category                             Parrot                                              Pie
+
+                        Improve end-to-end performance of LLM                Provide programmable LLM serving
+       Goal             applications by exposing application-level      infrastructure where applications fully control
+                             structure to the serving system.                        inference workflows.
+
+                           Existing LLM services treat requests           Existing LLM systems rely on a fixed
+     Problem            independently, losing workflow and prompt       monolithic generation loop, limiting flexibility
+                                   structure information.                 and application-specific optimization.
+
+                         Semantic Variables that annotate prompt        Inferlets, user-defined programs controlling
+  Implementation            structure and connect LLM calls.                       the generation process.
+
+
+                       Developers define semantic functions using        Developers write inferlet programs (Wasm
+Programming Model      natural language prompts with placeholders        modules) orchestrating low-level inference
+                               ({{input}}, {{output}}).                                    APIs.
+
+                      Automatically inferred using semantic variables   Explicitly managed by inferlet program logic.
+Dependency Handling
+                                    and DAG analysis.
+
+                        Application-centric scheduling using DAG          API-call batching via command queues
+Scheduling Strategy       analysis and performance objectives.              (horizontal and vertical batching).
+Questions??
+
+
+
+
+              57
+
