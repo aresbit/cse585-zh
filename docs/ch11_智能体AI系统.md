@@ -644,4 +644,10 @@ Parrot 将边界从"引擎外"推进到"引擎内可感知应用结构"；Pie �
 
 ---
 
-**导航**：[上一章：训练容错与验证](ch10_训练容错与验证.md) | [下一章：安全与对齐](ch12_安全与对齐.md)
+---
+<!-- chapter-nav -->
+<div style="display:flex; justify-content:space-between; align-items:center; padding:1em 0;">
+  <div><a href="ch10_扩散模型服务.md">← ch10_扩散模型服务</a></div>
+  <div><a href="index.md">↑ 目录</a></div>
+  <div><a href="ch12_硬件能源与伦理.md">ch12_硬件能源与伦理 →</a></div>
+</div>

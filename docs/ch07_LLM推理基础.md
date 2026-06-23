@@ -531,4 +531,10 @@ LLM 推理系统领域发展极快(几乎每周都有新工作发布), 但评估
 
 ---
 
-**导航**: [上一章: 后训练与推理](ch06_后训练与推理.md) | [下一章: 推理优化进阶](ch08_推理优化进阶.md)
+---
+<!-- chapter-nav -->
+<div style="display:flex; justify-content:space-between; align-items:center; padding:1em 0;">
+  <div><a href="ch06_后训练与推理.md">← ch06_后训练与推理</a></div>
+  <div><a href="index.md">↑ 目录</a></div>
+  <div><a href="ch08_推理分离与调度.md">ch08_推理分离与调度 →</a></div>
+</div>

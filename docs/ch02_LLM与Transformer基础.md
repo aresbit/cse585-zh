@@ -80,7 +80,7 @@ $$
 
 **步骤二：Embedding（嵌入）**
 
-整数 token ID 通过嵌入矩阵 $W_e \in \mathbb{R}^{|V| \times d}$ 映射为稠密向量，其中 $|V|$ 是词表大小，$d$ 是模型维度。每个 token 变为一个 $d$ 维向量：
+整数 token ID 通过嵌入矩阵 $$W_e \in \mathbb{R}^{|V| \times d}$$ 映射为稠密向量，其中 $$|V|$$ 是词表大小，$$d$$ 是模型维度。每个 token 变为一个 $$d$$ 维向量：
 
 $$
 [1983, 122, 51293] \xrightarrow{\text{Embed}} \begin{bmatrix} 0.12 & -1.42 & \dots & 0.98 \\ -0.07 & 0.23 & \dots & -1.33 \\ 1.10 & -0.41 & \dots & 0.61 \end{bmatrix} \in \mathbb{R}^{3 \times d}
@@ -101,13 +101,13 @@ Token 嵌入经过若干层 Transformer block 的处理。每个 block 包含：
 
 **数学形式**
 
-对于输入序列 $X \in \mathbb{R}^{n \times d}$（$n$ 为序列长度，$d$ 为隐藏维度），首先通过三个可学习的投影矩阵生成查询（Query）、键（Key）和值（Value）：
+对于输入序列 $$X \in \mathbb{R}^{n \times d}$$（$$n$$ 为序列长度，$$d$$ 为隐藏维度），首先通过三个可学习的投影矩阵生成查询（Query）、键（Key）和值（Value）：
 
 $$
 Q = XW_Q, \quad K = XW_K, \quad V = XW_V
 $$
 
-其中 $W_Q, W_K, W_V \in \mathbb{R}^{d \times d_k}$。然后计算注意力分数：
+其中 $$W_Q, W_K, W_V \in \mathbb{R}^{d \times d_k}$$。然后计算注意力分数：
 
 $$
 \text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
@@ -115,15 +115,15 @@ $$
 
 **关键设计点**：
 
-- **缩放因子 $\frac{1}{\sqrt{d_k}}$**：当 $d_k$ 较大时，点积 $QK^T$ 的值会很大，导致 softmax 进入梯度极小的饱和区。除以 $\sqrt{d_k}$ 保持了梯度稳定性。
-- **注意力矩阵**：$A = \text{softmax}(\frac{QK^T}{\sqrt{d_k}}) \in \mathbb{R}^{n \times n}$，其第 $i$ 行是 token $i$ 对所有 token 的注意力权重分布。
+- **缩放因子 $$\frac{1}{\sqrt{d_k}}$$**：当 $$d_k$$ 较大时，点积 $$QK^T$$ 的值会很大，导致 softmax 进入梯度极小的饱和区。除以 $$\sqrt{d_k}$$ 保持了梯度稳定性。
+- **注意力矩阵**：$$A = \text{softmax}(\frac{QK^T}{\sqrt{d_k}}) \in \mathbb{R}^{n \times n}$$，其第 $$i$$ 行是 token $$i$$ 对所有 token 的注意力权重分布。
 
 **计算与内存分析**
 
-注意力机制的计算复杂度为 $O(n^2 d)$，内存需求为 $O(n^2)$（存储注意力矩阵）。这是 LLM 推理中最大的瓶颈之一：
+注意力机制的计算复杂度为 $$O(n^2 d)$$，内存需求为 $$O(n^2)$$（存储注意力矩阵）。这是 LLM 推理中最大的瓶颈之一：
 
-- 对于序列长度 $n = 2048$，注意力矩阵大小为 $2048^2 \approx 4.2\text{M}$ 个元素（半精度下约 8.4MB）；
-- 对于 $n = 128K$（如 GPT-4 Turbo），注意力矩阵达到 $128K^2 \approx 1.64 \times 10^{10}$ 个元素，半精度下约 32.8GB——单层注意力矩阵就已超出单块 H100 的显存。
+- 对于序列长度 $$n = 2048$$，注意力矩阵大小为 $$2048^2 \approx 4.2\text{M}$$ 个元素（半精度下约 8.4MB）；
+- 对于 $$n = 128K$$（如 GPT-4 Turbo），注意力矩阵达到 $$128K^2 \approx 1.64 \times 10^{10}$$ 个元素，半精度下约 32.8GB——单层注意力矩阵就已超出单块 H100 的显存。
 
 因此，长上下文的注意力计算是系统优化的核心战场，催生了 FlashAttention（利用分块和重计算减少 HBM 访问）、Ring Attention（跨设备分布式注意力）等技术。
 
@@ -133,7 +133,7 @@ Transformer 中有两种注意力模式：
 
 **因果注意力（Causal Attention / Decoder）**
 
-Token $i$ 只能关注位置 $j \leq i$（包括自身）的 token。实现方式是在 softmax 前对 $j > i$ 的位置施加 $-\infty$ 的 mask：
+Token $$i$$ 只能关注位置 $$j \leq i$$（包括自身）的 token。实现方式是在 softmax 前对 $$j > i$$ 的位置施加 $$-\infty$$ 的 mask：
 
 $$
 \text{CausalAttn}(Q, K, V)_i = \text{softmax}\left(\frac{Q_i K_{\leq i}^T}{\sqrt{d_k}}\right) V_{\leq i}
@@ -143,7 +143,7 @@ $$
 
 **双向注意力（Bidirectional Attention / Encoder）**
 
-Token $i$ 可以关注序列中的所有 token（包括位置 $j > i$ 的未来 token）。常用于 encoder 或需要双向理解的任务（如翻译中的源语言编码）。
+Token $$i$$ 可以关注序列中的所有 token（包括位置 $$j > i$$ 的未来 token）。常用于 encoder 或需要双向理解的任务（如翻译中的源语言编码）。
 
 **为什么 decoder-only 最终胜出？**
 
@@ -157,7 +157,7 @@ Token $i$ 可以关注序列中的所有 token（包括位置 $j > i$ 的未来 
 
 ### 2.2.4 多头注意力（Multi-Head Attention）
 
-单一注意力函数可能只捕捉一种类型的依赖关系。多头注意力将 $Q, K, V$ 投影到 $h$ 个不同的子空间，在每个子空间中独立计算注意力，最后拼接结果：
+单一注意力函数可能只捕捉一种类型的依赖关系。多头注意力将 $$Q, K, V$$ 投影到 $$h$$ 个不同的子空间，在每个子空间中独立计算注意力，最后拼接结果：
 
 $$
 \text{MultiHead}(Q, K, V) = \text{Concat}(\text{head}_1, \dots, \text{head}_h)W_O
@@ -167,7 +167,7 @@ $$
 \text{head}_i = \text{Attention}(QW_Q^i, KW_K^i, VW_V^i)
 $$
 
-其中投影矩阵维度为 $W_Q^i, W_K^i, W_V^i \in \mathbb{R}^{d \times d_h}$，通常 $d_h = d/h$。输出投影 $W_O \in \mathbb{R}^{d \times d}$ 将拼接结果投影回原始维度。
+其中投影矩阵维度为 $$W_Q^i, W_K^i, W_V^i \in \mathbb{R}^{d \times d_h}$$，通常 $$d_h = d/h$$。输出投影 $$W_O \in \mathbb{R}^{d \times d}$$ 将拼接结果投影回原始维度。
 
 **多头注意力的意义**：
 
@@ -189,12 +189,12 @@ $$
 PE_{(pos, 2i+1)} = \cos\left(\frac{pos}{10000^{2i/d}}\right)
 $$
 
-其中 $pos$ 是位置，$i$ 是维度索引。这种设计的巧妙之处在于：位置 $pos + k$ 的编码可以通过位置 $pos$ 编码的线性变换得到，使得模型更容易学习相对位置关系。
+其中 $$pos$$ 是位置，$$i$$ 是维度索引。这种设计的巧妙之处在于：位置 $$pos + k$$ 的编码可以通过位置 $$pos$$ 编码的线性变换得到，使得模型更容易学习相对位置关系。
 
 **现代变体**：
 
 - **可学习位置嵌入**：GPT 系列直接将位置编码作为可学习参数；
-- **RoPE（Rotary Position Embedding）**：LLaMA 系列使用旋转位置编码，通过对 $Q$ 和 $K$ 施加旋转矩阵来编码相对位置，在长文本外推方面表现优异；
+- **RoPE（Rotary Position Embedding）**：LLaMA 系列使用旋转位置编码，通过对 $$Q$$ 和 $$K$$ 施加旋转矩阵来编码相对位置，在长文本外推方面表现优异；
 - **ALiBi（Attention with Linear Biases）**：直接在注意力分数上施加线性偏置，无需显式位置编码，在长度外推方面具有天然优势。
 
 ### 2.2.6 前馈网络（Feed-Forward Network, FFN）
@@ -211,9 +211,9 @@ $$
 \text{FFN}_{\text{SwiGLU}}(x) = (\text{SiLU}(xW_{\text{gate}}) \odot xW_{\text{up}})W_{\text{down}}
 $$
 
-FFN 的中间维度通常是 $d$ 的 4 倍（如 GPT-3 中 $d = 12288$，FFN 中间维度为 $4 \times 12288 = 49152$）。这意味着：
+FFN 的中间维度通常是 $$d$$ 的 4 倍（如 GPT-3 中 $$d = 12288$$，FFN 中间维度为 $$4 \times 12288 = 49152$$）。这意味着：
 
-- **FFN 占总参数量的约 2/3**：$2 \times d \times 4d = 8d^2$ per layer（忽略偏置），而注意力层约为 $4d^2$（Q、K、V、O 四个投影矩阵）；
+- **FFN 占总参数量的约 2/3**：$$2 \times d \times 4d = 8d^2$$ per layer（忽略偏置），而注意力层约为 $$4d^2$$（Q、K、V、O 四个投影矩阵）；
 - **FFN 的计算量也占主导**：在短序列场景下尤为明显。
 
 在现代 Transformer 中，每个 block 的完整计算流程为：
@@ -235,13 +235,13 @@ $$
 
 ### 2.3.1 自回归生成：逐 token 构建未来
 
-LLM 的核心工作机制是**自回归生成（autoregressive generation）**。给定前缀 token 序列 $x_{1:t-1}$，模型预测下一个 token 的条件概率分布：
+LLM 的核心工作机制是**自回归生成（autoregressive generation）**。给定前缀 token 序列 $$x_{1:t-1}$$，模型预测下一个 token 的条件概率分布：
 
 $$
-P(x_t | x_{1:t-1}) = \text{softmax}(W_{\text{lm}} \cdot h_{t-1})
+P(x_t \vert  x_{1:t-1}) = \text{softmax}(W_{\text{lm}} \cdot h_{t-1})
 $$
 
-其中 $h_{t-1}$ 是该位置的最后一层隐藏状态，$W_{\text{lm}} \in \mathbb{R}^{|V| \times d}$ 是 LM head 投影矩阵。
+其中 $$h_{t-1}$$ 是该位置的最后一层隐藏状态，$$W_{\text{lm}} \in \mathbb{R}^{|V| \times d}$$ 是 LM head 投影矩阵。
 
 生成过程是一个迭代循环：
 
@@ -285,7 +285,7 @@ LLaMA 等模型使用的 SentencePiece 将输入视为原始字节流，直接�
 
 **Tokenization 的系统性影响**：
 
-- 词表大小 $|V|$ 直接决定了 LM head 的参数量（$|V| \times d$）。例如 GPT-3 的词表大小为 50257，而 LLaMA-3 扩展到了 128K；
+- 词表大小 $$|V|$$ 直接决定了 LM head 的参数量（$$|V| \times d$$）。例如 GPT-3 的词表大小为 50257，而 LLaMA-3 扩展到了 128K；
 - 分词效率（每个 token 代表的平均字符数 / 信息量）影响同等上下文窗口下的有效信息容量；
 - 不同语言的分词效率差异很大——中文每个 token 通常包含约 1.5 个汉字，而英文可能达到 4-5 个字符——这意味着中文在相同的 token 预算下处于劣势。
 
@@ -313,27 +313,27 @@ RLHF 包含三个步骤：
 
 **步骤 1：收集人类偏好数据**
 
-对同一 prompt 的多个模型回复，人类标注者指出他们更偏好哪一个。这形成了偏好三元组 $(x, y_w, y_l)$，其中 $x$ 是 prompt，$y_w$ 是更受偏好的回复，$y_l$ 是不受偏好的回复。
+对同一 prompt 的多个模型回复，人类标注者指出他们更偏好哪一个。这形成了偏好三元组 $$(x, y_w, y_l)$$，其中 $$x$$ 是 prompt，$$y_w$$ 是更受偏好的回复，$$y_l$$ 是不受偏好的回复。
 
 **步骤 2：训练奖励模型（Reward Model, RM）**
 
-奖励模型 $r_\phi(x, y)$ 被训练来预测人类偏好。训练目标基于 Bradley-Terry 模型：
+奖励模型 $$r_\phi(x, y)$$ 被训练来预测人类偏好。训练目标基于 Bradley-Terry 模型：
 
 $$
 \mathcal{L}_{\text{RM}} = -\mathbb{E}_{(x, y_w, y_l)} \left[\log \sigma(r_\phi(x, y_w) - r_\phi(x, y_l))\right]
 $$
 
-其中 $\sigma$ 是 sigmoid 函数。这等价于最大化偏好回复与不被偏好回复之间的奖励差距。
+其中 $$\sigma$$ 是 sigmoid 函数。这等价于最大化偏好回复与不被偏好回复之间的奖励差距。
 
 **步骤 3：使用 PPO 进行强化学习**
 
 在奖励模型的指导下，使用近端策略优化（Proximal Policy Optimization, PPO）对 LLM 进行微调。同时加入 KL 惩罚项，防止模型偏离预训练分布过远：
 
 $$
-\mathcal{L}_{\text{RL}} = \mathbb{E}_{x} \left[r_\phi(x, y) - \beta \cdot \text{KL}(\pi_\theta(y|x) \| \pi_{\text{ref}}(y|x))\right]
+\mathcal{L}_{\text{RL}} = \mathbb{E}_{x} \left[r_\phi(x, y) - \beta \cdot \text{KL}(\pi_\theta(y\vert x) \| \pi_{\text{ref}}(y\vert x))\right]
 $$
 
-其中 $\pi_\theta$ 是正在优化的策略（LLM），$\pi_{\text{ref}}$ 是参考策略（冻结的预训练模型），$\beta$ 控制 KL 惩罚的强度。
+其中 $$\pi_\theta$$ 是正在优化的策略（LLM），$$\pi_{\text{ref}}$$ 是参考策略（冻结的预训练模型），$$\beta$$ 控制 KL 惩罚的强度。
 
 ---
 
@@ -351,11 +351,11 @@ $$
 L(N, D) = \left(\frac{N_c}{N}\right)^{\alpha_N} + \left(\frac{D_c}{D}\right)^{\alpha_D}
 $$
 
-其中 $L$ 是交叉熵损失（越低越好），$N$ 是模型参数量，$D$ 是训练数据量。幂律关系表明：
+其中 $$L$$ 是交叉熵损失（越低越好），$$N$$ 是模型参数量，$$D$$ 是训练数据量。幂律关系表明：
 
-- **损失随模型规模增大而按幂律下降**（$\alpha_N \approx 0.076$）；
-- **损失随数据量增大而按幂律下降**（$\alpha_D \approx 0.095$）；
-- **参数和数据应该大致等比扩展**——给定一定的计算预算 $C$，存在最优的 $(N, D)$ 分配。
+- **损失随模型规模增大而按幂律下降**（$$\alpha_N \approx 0.076$$）；
+- **损失随数据量增大而按幂律下降**（$$\alpha_D \approx 0.095$$）；
+- **参数和数据应该大致等比扩展**——给定一定的计算预算 $$C$$，存在最优的 $$(N, D)$$ 分配。
 
 这个结论促使了大模型的军备竞赛：更多的参数 + 更多的数据 = 更好的性能，而且尚未看到这条曲线显著放缓的迹象。
 
@@ -382,7 +382,7 @@ LLaMA 系列（Meta）就是这一策略的代表：LLaMA-7B 在 1T token 上训
 
 GPT-3（175B 参数，400B token）不仅规模空前，还引入了一个新的范式：**Few-shot prompting**（少样本提示）。
 
-此前（GPT-1/GPT-2）的范式是：预训练 $\rightarrow$ 在下游任务上微调。GPT-3 表明：如果模型足够大（$\gtrsim$ 100B），可以直接用 prompt 中的几个示例让模型理解任务，完全跳过微调步骤。
+此前（GPT-1/GPT-2）的范式是：预训练 $$\rightarrow$$ 在下游任务上微调。GPT-3 表明：如果模型足够大（$$\gtrsim$$ 100B），可以直接用 prompt 中的几个示例让模型理解任务，完全跳过微调步骤。
 
 ```
 # Few-shot 示例嵌入在 Prompt 中
@@ -407,9 +407,9 @@ cheese =>
 
 MoE 的关键组件：
 
-- **专家（Expert）**：每个专家是一个独立的 FFN，拥有自己的参数。一个 MoE 层有 $E$ 个专家，但每个 token 只激活 $k$ 个（通常 $k = 1$ 或 $k = 2$）。
-- **路由器（Router/Gate）**：一个可学习的门控网络 $G(x) = \text{softmax}(xW_g)$，输出在 $E$ 个专家上的概率分布。通常取 top-$k$ 概率对应的专家。
-- **负载均衡（Load Balancing）**：路由器的简单 top-$k$ 选择容易导致专家使用不均衡——某些专家被频繁使用而其他专家闲置。需要通过额外的负载均衡损失来鼓励均匀路由。
+- **专家（Expert）**：每个专家是一个独立的 FFN，拥有自己的参数。一个 MoE 层有 $$E$$ 个专家，但每个 token 只激活 $$k$$ 个（通常 $$k = 1$$ 或 $$k = 2$$）。
+- **路由器（Router/Gate）**：一个可学习的门控网络 $$G(x) = \text{softmax}(xW_g)$$，输出在 $$E$$ 个专家上的概率分布。通常取 top-$$k$$ 概率对应的专家。
+- **负载均衡（Load Balancing）**：路由器的简单 top-$$k$$ 选择容易导致专家使用不均衡——某些专家被频繁使用而其他专家闲置。需要通过额外的负载均衡损失来鼓励均匀路由。
 
 MoE 层的计算可以表示为：
 
@@ -417,13 +417,13 @@ $$
 y = \sum_{i \in \text{top-}k(G(x))} G(x)_i \cdot E_i(x)
 $$
 
-其中 $E_i(\cdot)$ 是第 $i$ 个专家的输出。
+其中 $$E_i(\cdot)$$ 是第 $$i$$ 个专家的输出。
 
 ### 2.5.2 为什么 MoE 提升效率？
 
 MoE 的核心优势来自**条件计算（conditional computation）**：
 
-1. **总参数量巨大，但每个 token 的计算量可控**：如果 $E = 8$ 且 $k = 2$，总 FFN 参数量是稠密模型的 8 倍，但每个 token 只计算 2 个专家的 FFN。在实际实现中，Mixtral 8x7B（总参数 46.7B，每个 token 激活约 12.9B）的性能匹配甚至超过了同为 13B 的最强稠密模型，而推理速度接近 13B 模型。
+1. **总参数量巨大，但每个 token 的计算量可控**：如果 $$E = 8$$ 且 $$k = 2$$，总 FFN 参数量是稠密模型的 8 倍，但每个 token 只计算 2 个专家的 FFN。在实际实现中，Mixtral 8x7B（总参数 46.7B，每个 token 激活约 12.9B）的性能匹配甚至超过了同为 13B 的最强稠密模型，而推理速度接近 13B 模型。
 
 2. **训练时，MoE 的 FLOPs 效率极高**：同样的训练计算量可以训练更大的 MoE 模型（更多总参数），获得更好的性能。这等价于用稀疏性换取模型容量。
 
@@ -520,44 +520,44 @@ ReAct 将推理链与工具调用交织在一起，使 Agent 能够根据中间�
 
 ### 2.7.1 计算复杂度分解
 
-令 $n$ 为序列长度，$d$ 为模型维度，$b$ 为 batch size。一趟 Transformer 前向传播的计算量分布如下（单位：FLOPs）：
+令 $$n$$ 为序列长度，$$d$$ 为模型维度，$$b$$ 为 batch size。一趟 Transformer 前向传播的计算量分布如下（单位：FLOPs）：
 
 | 组件 | 计算量 | 占主导的条件 |
 |------|--------|-------------|
-| QKV 投影 | $3bnd^2$ | $n \ll d$ 时主导 |
-| 注意力分数 | $2bn^2d$ | $n \gg d$ 时主导 |
-| 注意力输出投影 | $bnd^2$ | $n \ll d$ 时主导 |
-| FFN（含门控） | $\sim 8bnd^2$ | 通常占 2/3 |
+| QKV 投影 | $$3bnd^2$$ | $$n \ll d$$ 时主导 |
+| 注意力分数 | $$2bn^2d$$ | $$n \gg d$$ 时主导 |
+| 注意力输出投影 | $$bnd^2$$ | $$n \ll d$$ 时主导 |
+| FFN（含门控） | $$\sim 8bnd^2$$ | 通常占 2/3 |
 
 可以看到：
 
-- **短序列（$n \lesssim d$）**：FFN 和线性投影占据计算的主导地位（$O(nd^2)$）；
-- **长序列（$n \gtrsim d$）**：注意力计算主导（$O(n^2d)$），且增长速度是二次的。
+- **短序列（$$n \lesssim d$$）**：FFN 和线性投影占据计算的主导地位（$$O(nd^2)$$）；
+- **长序列（$$n \gtrsim d$$）**：注意力计算主导（$$O(n^2d)$$），且增长速度是二次的。
 
-对于 GPT-3（$d = 12288$），当序列长度超过约 12K 时，注意力计算开始主导总 FLOPs。对于现代推理服务器的实际上下文长度（通常 2K-8K），FFN 和线性投影仍是计算的主要部分。
+对于 GPT-3（$$d = 12288$$），当序列长度超过约 12K 时，注意力计算开始主导总 FLOPs。对于现代推理服务器的实际上下文长度（通常 2K-8K），FFN 和线性投影仍是计算的主要部分。
 
 ### 2.7.2 算术强度分析（Arithmetic Intensity）
 
 算术强度定义为 FLOPs 与内存访问量（Bytes）之比。它决定了操作是 compute-bound 还是 memory-bound。
 
-对于注意力矩阵的计算 $QK^T$：
-- FLOPs: $2n^2 d$（乘加各一次）
-- 最小内存访问（忽略 KV cache）：$2nd$（Q 和 K）+ $n^2$（输出）
-- 算术强度 $\approx \frac{2n^2d}{2nd + n^2} \approx \min(n, 2d)$
+对于注意力矩阵的计算 $$QK^T$$：
+- FLOPs: $$2n^2 d$$（乘加各一次）
+- 最小内存访问（忽略 KV cache）：$$2nd$$（Q 和 K）+ $$n^2$$（输出）
+- 算术强度 $$\approx \frac{2n^2d}{2nd + n^2} \approx \min(n, 2d)$$
 
-实际中，$n$ 通常在 1K-8K 范围内，而 GPU 的计算/内存带宽比（H100: $\sim$ 989 TFLOPS / 3.35 TB/s $\approx$ 295 FLOPs/Byte）意味着需要算术强度远高于这个阈值才能充分利用 GPU 的计算能力。大多数注意力操作的算术强度远低于此阈值——因此注意力计算在 GPU 上通常是 **memory-bound**。
+实际中，$$n$$ 通常在 1K-8K 范围内，而 GPU 的计算/内存带宽比（H100: $$\sim$$ 989 TFLOPS / 3.35 TB/s $$\approx$$ 295 FLOPs/Byte）意味着需要算术强度远高于这个阈值才能充分利用 GPU 的计算能力。大多数注意力操作的算术强度远低于此阈值——因此注意力计算在 GPU 上通常是 **memory-bound**。
 
 ### 2.7.3 内存墙与 FlashAttention
 
-标准的注意力实现需要将完整的 $n \times n$ 注意力矩阵写入 HBM（高带宽内存），然后读取回来做 softmax 和与 $V$ 的乘法。这个往返过程极为低效：
+标准的注意力实现需要将完整的 $$n \times n$$ 注意力矩阵写入 HBM（高带宽内存），然后读取回来做 softmax 和与 $$V$$ 的乘法。这个往返过程极为低效：
 
-- 计算复杂度 $O(n^2 d)$；
-- HBM 访问量 $O(n^2)$；
-- **算术强度极低**（随 $n$ 增大而进一步恶化）。
+- 计算复杂度 $$O(n^2 d)$$；
+- HBM 访问量 $$O(n^2)$$；
+- **算术强度极低**（随 $$n$$ 增大而进一步恶化）。
 
 **FlashAttention**（Dao et al., 2022）通过以下技术大幅降低了 HBM 访问：
 
-1. **分块（Tiling）**：将 $Q, K, V$ 分块，每次只在 SRAM（片上共享内存）中处理一个小块，避免将完整的注意力矩阵写入 HBM；
+1. **分块（Tiling）**：将 $$Q, K, V$$ 分块，每次只在 SRAM（片上共享内存）中处理一个小块，避免将完整的注意力矩阵写入 HBM；
 2. **重计算（Recomputation）**：在前向传播时不存储注意力矩阵，反向传播时重新计算——用少量额外 FLOPs 换取大量内存带宽节省；
 3. **Online Softmax**：在分块过程中增量计算 softmax，无需一次性读取全行。
 
@@ -574,7 +574,7 @@ FlashAttention 实现了通常 2-4 倍的加速，并使长上下文模型（如
 - **计算**：单个训练任务可能使用 10 万+ GPU（如 LLaMA-4 预训练消耗 740 万 GPU 小时，OpenAI GPT OSS 消耗 210 万 GPU 小时）；
 - **通信**：10 万 GPU 需要跨节点甚至跨数据中心通信，通信效率和容错成为关键瓶颈；
 - **能耗**：单块 H100 功耗约 100-700W（取决于负载），10 万块即 10-70MW——建设专用供电设施需要经年累月，但训练需求是即时的；
-- **故障率**：假设单块 GPU 在任意时刻的故障概率为 0.01%，那么 10 万块 GPU 中至少一块故障的概率为 $1 - (1 - 0.0001)^{100000} \approx 0.99995$——几乎必然有 GPU 会在训练过程中故障。这迫使训练框架必须实现弹性容错机制。
+- **故障率**：假设单块 GPU 在任意时刻的故障概率为 0.01%，那么 10 万块 GPU 中至少一块故障的概率为 $$1 - (1 - 0.0001)^{100000} \approx 0.99995$$——几乎必然有 GPU 会在训练过程中故障。这迫使训练框架必须实现弹性容错机制。
 
 ### 2.8.2 推理服务：延迟与吞吐的平衡
 
@@ -593,7 +593,7 @@ LLM 推理有独特的计算特征：
 
 ### 2.8.4 展望
 
-ML 的进步催生了系统可扩展性挑战，而可扩展系统的建设反过来加速了 ML 的进步。这是一个正向飞轮：更好的模型 $\rightarrow$ 更大的系统需求 $\rightarrow$ 更好的系统 $\rightarrow$ 更大的模型 $\rightarrow$ ……。
+ML 的进步催生了系统可扩展性挑战，而可扩展系统的建设反过来加速了 ML 的进步。这是一个正向飞轮：更好的模型 $$\rightarrow$$ 更大的系统需求 $$\rightarrow$$ 更好的系统 $$\rightarrow$$ 更大的模型 $$\rightarrow$$ ……。
 
 从 Transformer 到 LLM，从稠密模型到 MoE，从单模型到 AI Agent——每一个架构演进都在推动系统设计的边界。理解 Transformer 的架构原理和计算特性，是进入这个领域的第一把钥匙。
 
@@ -611,3 +611,11 @@ ML 的进步催生了系统可扩展性挑战，而可扩展系统的建设反�
 6. **AI Agent 架构**：Agent 的三大组件（规划、记忆、工具使用）、ReAct 循环、单/多 Agent 架构。
 
 这些概念构成了理解和构建大规模 AI 系统的基础。在后续章节中，我们将深入分布式训练和推理的系统设计与优化技术。
+
+---
+<!-- chapter-nav -->
+<div style="display:flex; justify-content:space-between; align-items:center; padding:1em 0;">
+  <div><a href="ch01_导论与数据中心基础.md">← ch01_导论与数据中心基础</a></div>
+  <div><a href="index.md">↑ 目录</a></div>
+  <div><a href="ch03_分布式训练基础.md">ch03_分布式训练基础 →</a></div>
+</div>
